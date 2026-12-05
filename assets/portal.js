@@ -7,11 +7,11 @@
   const st = function () { return S.state; };
 
   const THEME = {
-    'grad-blue': 'linear-gradient(135deg,#3e5388,#647eaa)',
-    'grad-violet': 'linear-gradient(135deg,#573379,#8a5fa9)',
-    'grad-cyan': 'linear-gradient(135deg,#2b626f,#4d8a9c)',
-    'grad-orange': 'linear-gradient(135deg,#984523,#c67b58)',
-    'grad-green': 'linear-gradient(135deg,#246762,#5b9188)'
+    'grad-blue': 'linear-gradient(135deg,#2a5987,#4b80ae)',
+    'grad-violet': 'linear-gradient(135deg,#46578b,#697eaf)',
+    'grad-cyan': 'linear-gradient(135deg,#286582,#42879d)',
+    'grad-orange': 'linear-gradient(135deg,#784f51,#9d6e6c)',
+    'grad-green': 'linear-gradient(135deg,#2d647e,#5487a1)'
   };
 
   function cat(id) { return st().serviceCategories.find(function (x) { return x.id === id; }); }

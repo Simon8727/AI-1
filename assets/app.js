@@ -298,8 +298,8 @@
   }
   function donut(items, total, label) {
     return '<div class="donut-row"><div class="donut"><div class="donut-label">' + esc(total) + '<small>' + esc(label || '总计') + '</small></div></div>' +
-      '<div class="legend-list">' + items.map(function (i) {
-        return '<div><i style="background:' + i.color + '"></i>' + esc(i.name) + '<b>' + i.pct + '%</b></div>';
+      '<div class="legend-list">' + items.map(function (i, index) {
+        return '<div><i style="background:var(--chart-series-' + (index + 1) + ', ' + esc(i.color) + ')"></i>' + esc(i.name) + '<b>' + i.pct + '%</b></div>';
       }).join('') + '</div></div>';
   }
   function field(label, name, value, opts) {
