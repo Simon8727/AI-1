@@ -1,0 +1,78 @@
+.hero-cloud {
+  position: absolute;
+  opacity: .32;
+  aspect-ratio: 2.7;
+  background: url("hero-cloud.webp") center / contain no-repeat;
+  pointer-events: none;
+}
+
+.hero-cloud--far {
+  z-index: 1;
+  inset-inline-start: 56%;
+  inset-block-start: 54%;
+  width: 36%;
+  opacity: .25;
+  animation: hero-cloud-drift 53s ease-in-out -18s infinite alternate;
+}
+
+.hero-cloud--near {
+  z-index: 3;
+  inset-inline-start: 65%;
+  inset-block-start: 78%;
+  width: 46%;
+  opacity: .45;
+  animation: hero-cloud-drift 39s ease-in-out -11s infinite alternate-reverse;
+}
+
+@keyframes hero-cloud-drift {
+  from { transform: translate(0, 0); }
+  to { transform: translate(-9cqw, -1.8cqh); }
+}
+
+.home-hero.is-motion-paused .hero-cloud {
+  animation-play-state: paused;
+}
+
+.hero-motion-toggle {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: max(16px, calc((100% - 1180px) / 2));
+  inset-block-end: 18px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.hero-motion-toggle:hover { background: var(--blue-050); }
+
+.hero-motion-toggle:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+
+@media (max-width: 720px) {
+  .hero-cloud--far {
+    inset-inline-start: 11%;
+    width: 71%;
+  }
+
+  .hero-cloud--near {
+    inset-inline-start: 29%;
+    width: 91%;
+  }
+
+  .hero-motion-toggle {
+    inset-block-start: calc(min(75vw, 306px) - 55px);
+    inset-block-end: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-cloud,
+  .hero-motion-toggle { display: none; }
+}

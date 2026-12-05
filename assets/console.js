@@ -1,4 +1,4 @@
-/* AI聚合云创平台 · 用户中心
+/* 智算云创AICloud平台 · 用户中心
    对应方案 3.3 用户中心 8 个页面 */
 (function () {
   'use strict';
@@ -36,7 +36,7 @@
       '<a class="btn btn-outline btn-sm" href="#/models">' + I('grid', 15) + '浏览服务目录</a>',
       '<button class="btn btn-primary btn-sm" data-action="consult" data-type="综合咨询">' + I('headset', 15) + '提交商务咨询</button>'
     ]) +
-      '<div class="card card-pad mb24" style="background:linear-gradient(110deg,#f2f6ff,#f8f2ff);border-color:#dfe7ff">' +
+      '<div class="card card-pad mb24" style="background:var(--grad-soft)">' +
       '<div class="row between wrap"><div class="row" style="gap:14px"><span class="avatar lg">' + esc(u.realname.slice(0, 1)) + '</span>' +
       '<div><div class="h3">' + esc(u.realname) + '，欢迎回来</div><div class="small muted mt6">' + esc(u.role) + ' · ' + esc(u.username) + ' · 上次登录 ' + esc(u.last_login) + '</div></div></div>' +
       '<div class="row wrap mt16">' + A.pill(u.status === 1 ? '正常' : '已停用', u.status === 1 ? 'green' : 'red') + A.pill('手机已绑定', 'blue') + '</div></div></div>' +
@@ -211,7 +211,7 @@
     ]) +
       '<div class="panel"><div class="panel-head"><h4 class="h4">消息列表</h4>' + A.pill('未读 ' + unread, unread ? 'orange' : 'green') + '</div><div class="panel-body">' +
       (list.length ? '<div class="timeline">' + list.map(function (m) {
-        return '<div class="timeline-item"><div class="timeline-dot" style="' + (m.read ? 'background:#f1f4fa;color:#98a2b8' : '') + '">' + I(m.type === '订单' ? 'receipt' : m.type === '到期' ? 'clock' : m.type === '服务' ? 'package' : 'bell', 15) + '</div>' +
+        return '<div class="timeline-item"><div class="timeline-dot' + (m.read ? ' is-read' : '') + '">' + I(m.type === '订单' ? 'receipt' : m.type === '到期' ? 'clock' : m.type === '服务' ? 'package' : 'bell', 15) + '</div>' +
           '<div class="timeline-body"><div class="row between wrap"><div><span class="h4" style="font-size:13.5px">' + esc(m.title) + '</span> ' + (m.read ? '' : A.pill('未读', 'orange')) + '</div>' +
           '<span class="tiny muted">' + esc(m.time) + '</span></div><p class="small muted mt6">' + esc(m.body) + '</p>' +
           (m.read ? '' : '<button class="btn btn-ghost btn-sm mt6" style="padding-left:0" data-action="mark-read" data-id="' + m.id + '">标为已读</button>') + '</div></div>';

@@ -1,4 +1,4 @@
-/* AI聚合云创平台 · 统一业务接入中心 Integration Hub
+/* 智算云创AICloud平台 · 统一业务接入中心 Integration Hub
    对应方案第 4 章 / 5.2 架构 / 7.1 API 设计 */
 (function () {
   'use strict';
@@ -26,7 +26,7 @@
     ];
     const arch = '<div class="panel"><div class="panel-head"><h4 class="h4">总体接入结构</h4><span class="small muted">方案 4.2</span></div><div class="panel-body">' +
       '<div class="grid g4" style="align-items:stretch">' +
-      [['globe', '用户浏览器', 'PC / 手机浏览器'], ['layers', 'AI聚合云创门户', 'Next.js 前台 / 用户中心 / 后台'], ['plug', '统一业务接入中心', 'SSO · API 路由 · Webhook · 日志'], ['server', '门户后端', 'PostgreSQL / Redis / 对象存储']].map(function (x) {
+      [['globe', '用户浏览器', 'PC / 手机浏览器'], ['layers', '智算云创AICloud门户', 'Next.js 前台 / 用户中心 / 后台'], ['plug', '统一业务接入中心', 'SSO · API 路由 · Webhook · 日志'], ['server', '门户后端', 'PostgreSQL / Redis / 对象存储']].map(function (x) {
         return '<div class="mini-card" style="text-align:center"><span class="icon-box grad" style="margin:0 auto 10px">' + I(x[0], 20) + '</span><div class="h4" style="font-size:13px">' + x[1] + '</div><div class="tiny muted mt6">' + x[2] + '</div></div>';
       }).join('') + '</div>' +
       '<div class="flow-line" style="margin:18px 0"></div>' +
@@ -34,7 +34,7 @@
         return '<div class="mini-card"><div class="row between"><div class="h4" style="font-size:13px">' + esc(a.app_name) + '</div>' + A.pill(a.enabled ? '启用' : '已停用', a.enabled ? 'green' : 'gray') + '</div>' +
           '<div class="small muted mt6">' + esc(a.mode) + '</div><div class="tiny muted mt6">' + esc(a.app_code) + ' · ' + esc(a.api_version) + '</div></div>';
       }).join('') + '</div>' +
-      '<div class="note-box mt16">各业务系统独立部署、独立升级、独立管理自身业务数据。某个外部业务系统发生故障时，不能导致整个 AI聚合云创门户不可访问。</div></div></div>';
+      '<div class="note-box mt16">各业务系统独立部署、独立升级、独立管理自身业务数据。某个外部业务系统发生故障时，不能导致整个 智算云创AICloud门户不可访问。</div></div></div>';
 
     const html = hubHead('接入概览', '外部系统登记、API 网关、SSO、身份映射、Webhook 与健康状态', [
       '<button class="btn btn-outline btn-sm" data-action="health-check">' + I('refresh', 15) + '执行健康检查</button>',
@@ -82,7 +82,7 @@
       '<button class="btn btn-primary btn-sm" data-action="create-app">' + I('plus', 15) + '登记新系统</button>'
     ]) +
       '<div class="panel"><div class="panel-body flush">' +
-      A.toolbar({ placeholder: '搜索系统名称、编码或负责人…', target: 'hub-app-table', selects: [{ key: 'cat', options: ['全部分类', 'AI算力', 'AI大模型', 'AI智能体开发', 'AI大剧场', '基础能力'] }],
+      A.toolbar({ placeholder: '搜索系统名称、编码或负责人…', target: 'hub-app-table', selects: [{ key: 'cat', options: ['全部分类', 'AI算力', 'AI大模型', 'AI智能体开发', 'AI短剧', '基础能力'] }],
         actions: [{ label: '导出登记清单', action: 'export-apps', icon: 'download' }] }) +
       A.table([
         { label: '系统名称 / 编码', render: function (a) { return '<div class="cell-main">' + esc(a.app_name) + '</div><div class="cell-sub">' + esc(a.app_code) + ' · ' + esc(a.category) + '</div>'; } },
@@ -189,7 +189,7 @@
         { label: '状态', render: function (x) { return A.pill(x.status); } }
       ], s.ssoClients, { id: 'hub-sso-table' }) + '</div></div>' +
       '<div class="grid g2 mt24"><div class="card card-pad"><h3 class="h3 mb16">身份衔接规则</h3>' +
-      '<ul class="checklist">' + ['AI聚合云创作为主账户系统，外部系统不得覆盖门户主账户身份', '每个业务系统只获得授权范围内的用户信息', '用户停用、注销和权限变化应定义同步策略', 'SSO 使用短时有效授权码或令牌', '不得通过 URL 传递明文密码或长期访问令牌', '外部系统无法支持 SSO 时，先采用独立账户和安全跳转'].map(function (x) { return '<li>' + I('check', 16) + '<span>' + esc(x) + '</span></li>'; }).join('') + '</ul></div>' +
+      '<ul class="checklist">' + ['智算云创AICloud作为主账户系统，外部系统不得覆盖门户主账户身份', '每个业务系统只获得授权范围内的用户信息', '用户停用、注销和权限变化应定义同步策略', 'SSO 使用短时有效授权码或令牌', '不得通过 URL 传递明文密码或长期访问令牌', '外部系统无法支持 SSO 时，先采用独立账户和安全跳转'].map(function (x) { return '<li>' + I('check', 16) + '<span>' + esc(x) + '</span></li>'; }).join('') + '</ul></div>' +
       '<div class="card card-pad"><h3 class="h3 mb16">OIDC 授权码流程（PKCE）</h3>' +
       '<div class="timeline">' + [
         ['user', '用户登录门户', '门户完成身份认证并建立会话'],
@@ -209,7 +209,7 @@
     const html = hubHead('外部身份映射', '门户统一用户 ID 与各业务系统外部 ID 的关联关系', [
       '<button class="btn btn-outline btn-sm" data-action="idmap-rules">' + I('book', 15) + '映射规则</button>'
     ]) +
-      '<div class="alert info">' + I('info') + '<span><b>主账户原则</b> · AI聚合云创作为主账户系统。每个外部业务系统维护自己的外部用户 ID，通过映射表关联门户用户；外部系统不得覆盖门户主账户身份。</span></div>' +
+      '<div class="alert info">' + I('info') + '<span><b>主账户原则</b> · 智算云创AICloud作为主账户系统。每个外部业务系统维护自己的外部用户 ID，通过映射表关联门户用户；外部系统不得覆盖门户主账户身份。</span></div>' +
       A.kpiGrid([
         { label: '映射记录', value: String(s.externalIdMap.length), foot: '示例数据', icon: 'link' },
         { label: '关联门户用户', value: String(new Set(s.externalIdMap.map(function (x) { return x.user_id; })).size), foot: '唯一 user_id', icon: 'users' },
@@ -228,7 +228,7 @@
       ], s.externalIdMap, { id: 'hub-idmap-table', footer: '映射表关键字段建立唯一约束与索引' }) + '</div></div>' +
       '<div class="grid g2 mt24"><div class="card card-pad"><h3 class="h3 mb16">映射示例（方案 4.6）</h3>' +
       '<div class="table-wrap"><table class="data"><thead><tr><th>门户用户</th><th>外部系统</th><th>外部用户 ID</th></tr></thead><tbody>' +
-      [['用户A', 'GPU 租赁系统', 'gpu_user_001'], ['用户A', '智能体业务系统', 'agent_user_009'], ['用户A', 'AI大剧场系统', 'drama_user_005']].map(function (x) {
+      [['用户A', 'GPU 租赁系统', 'gpu_user_001'], ['用户A', '智能体业务系统', 'agent_user_009'], ['用户A', 'AI短剧系统', 'drama_user_005']].map(function (x) {
         return '<tr><td>' + esc(x[0]) + '</td><td>' + esc(x[1]) + '</td><td><span class="code-line">' + esc(x[2]) + '</span></td></tr>';
       }).join('') + '</tbody></table></div></div>' +
       '<div class="card card-pad"><h3 class="h3 mb16">同步与安全策略</h3>' +
@@ -307,7 +307,7 @@
       '<div class="grid g2 mt24"><div class="card card-pad"><h3 class="h3 mb16">密钥管理要求</h3>' +
       '<ul class="checklist">' + ['外部 API 密钥加密保存，不落明文', '密钥引用与普通管理员权限隔离', '定期轮换并建立轮换台账与告警', '服务间认证使用客户端凭证或签名机制', '数据库访问权限按服务账号最小化授权', '密钥访问、轮换与异常事件纳入安全审计'].map(function (x) { return '<li>' + I('check', 16) + '<span>' + esc(x) + '</span></li>'; }).join('') + '</ul></div>' +
       '<div class="card card-pad"><h3 class="h3 mb16">最小权限示例</h3>' +
-      '<div class="kv-grid">' + [['AI大模型', 'model:read model:invoke'], ['AI算力', 'gpu:order gpu:query'], ['AI大剧场', 'drama:project drama:callback'], ['支付网关', 'payment:create payment:refund']].map(function (x) {
+      '<div class="kv-grid">' + [['AI大模型', 'model:read model:invoke'], ['AI算力', 'gpu:order gpu:query'], ['AI短剧', 'drama:project drama:callback'], ['支付网关', 'payment:create payment:refund']].map(function (x) {
         return '<div class="kv"><span>' + x[0] + '</span><b><span class="code-line">' + esc(x[1]) + '</span></b></div>';
       }).join('') + '</div><div class="note-box mt16">每个外部业务系统只获得授权范围内的用户信息与接口权限，超出范围的调用由网关拦截并记录。</div></div></div>';
     return { html: html, title: '凭证与密钥' };
@@ -375,7 +375,7 @@
         '<div class="alert warn mt16">' + I('alert') + '<span>生产密钥不明文存储或向普通管理员展示；建议使用云密钥管理服务或 Vault 类密钥管理系统。</span></div>' });
   });
   act('create-app', function () {
-    const cats = ['AI算力', 'AI大模型', 'AI智能体开发', 'AI大剧场', '基础能力'];
+    const cats = ['AI算力', 'AI大模型', 'AI智能体开发', 'AI短剧', '基础能力'];
     const modes = ['REST API + OIDC', 'REST API + SSO', 'REST API + Webhook', '安全网页跳转', 'iframe 嵌入（需确认 CSP）'];
     const body = '<div class="alert info">' + I('info') + '<span>按方案 4.5 登记字段建单；密钥仅登记引用标识，不录入明文。</span></div><div class="form-grid">' +
       A.field('系统名称', 'app_name', '', { required: true, placeholder: '如：AI 大模型服务系统' }) +

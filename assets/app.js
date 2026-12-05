@@ -1,4 +1,4 @@
-/* AI聚合云创平台 · 核心框架
+/* 智算云创AICloud平台 · 核心框架
    hash 路由 / 演示状态持久化 / 通用组件 / 事件委托 */
 (function () {
   'use strict';
@@ -43,6 +43,8 @@
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     x: '<path d="M6 6l12 12M18 6L6 18"/>',
     menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+    moon: '<path d="M20.9 13.2A9 9 0 0 1 10.8 3.1a9 9 0 1 0 10.1 10.1Z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     logout: '<path d="M10 4H5a2 2 0 00-2 2v12a2 2 0 002 2h5"/><path d="M15 8l4 4-4 4M9 12h10"/>',
     external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>',
     chevron: '<path d="M9 6l6 6-6 6"/>',
@@ -52,6 +54,7 @@
     wallet: '<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M16 15h2"/>',
     refresh: '<path d="M20 11a8 8 0 10-2.3 6.3M20 5v6h-6"/>',
     play: '<path d="M7 4l12 8-12 8V4z"/>',
+    pause: '<path d="M9 5v14m6-14v14"/>',
     zap: '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>',
     layers: '<path d="M12 2l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5M3 17l9 5 9-5"/>',
     globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
@@ -106,6 +109,34 @@
   /* ---------------- 演示状态 ---------------- */
   const KEY = 'aiyc_portal_state_v2';
   let memory = null;
+
+  function updateSavedBrand(state) {
+    if (!state.meta || state.meta.brand !== 'AI聚合云创') return false;
+    const brand = window.SEED.meta.brand;
+    const fields = {
+      serviceCategories: ['name'], serviceCatalog: ['name'],
+      integrationApps: ['category', 'app_name'], externalIdMap: ['app_name'],
+      orders: ['category', 'item'], leads: ['type'], messages: ['title'],
+      projects: ['type'], contents: ['title', 'position'], cases: ['category']
+    };
+    Object.keys(fields).forEach(function (collection) {
+      (state[collection] || []).forEach(function (record) {
+        fields[collection].forEach(function (field) {
+          if (typeof record[field] === 'string') {
+            record[field] = record[field].replace(/AI聚合云创/g, brand).replace(/AI大剧场/g, 'AI短剧');
+          }
+        });
+      });
+    });
+    if (state.stats && state.stats.distribution) {
+      state.stats.distribution.forEach(function (entry) {
+        if (entry.name === 'AI大剧场') entry.name = 'AI短剧';
+      });
+    }
+    state.meta.brand = brand;
+    return true;
+  }
+
   const Store = {
     state: null,
     load: function () {
@@ -121,6 +152,7 @@
       if (!parsed.ui) parsed.ui = { mobileNav: false, activeTab: {} };
       this.state = parsed;
       memory = parsed;
+      if (updateSavedBrand(parsed)) this.save();
       return parsed;
     },
     save: function () {
@@ -262,7 +294,7 @@
         '<div class="bar-pair"><div class="bar" style="height:' + Math.round(d.a / max * 100) + '%"></div>' +
         '<div class="bar b2" style="height:' + Math.round(d.b / max * 100) + '%"></div></div>' +
         '<span>' + esc(d.m) + '</span></div>';
-    }).join('') + '</div><div class="legend"><span><i style="background:#1b5cff"></i>订单量</span><span><i style="background:#cbd8ff"></i>成交额（万元 / 10）</span></div>';
+    }).join('') + '</div><div class="legend"><span><i class="legend-orders"></i>订单量</span><span><i class="legend-revenue"></i>成交额（万元 / 10）</span></div>';
   }
   function donut(items, total, label) {
     return '<div class="donut-row"><div class="donut"><div class="donut-label">' + esc(total) + '<small>' + esc(label || '总计') + '</small></div></div>' +
@@ -323,7 +355,7 @@
   const NAV = {
     portal: [
       { label: '首页', href: '#/' }, { label: 'AI算力', href: '#/gpu' }, { label: 'AI大模型', href: '#/models' },
-      { label: 'AI智能体开发', href: '#/agents' }, { label: 'AI大剧场', href: '#/drama' },
+      { label: 'AI智能体开发', href: '#/agents' }, { label: 'AI短剧', href: '#/drama' },
       { label: '关于我们', href: '#/about' }
     ],
     console: [
@@ -379,38 +411,46 @@
     ]
   };
 
+  function themeButtonContent(dark) {
+    return icon(dark ? 'sun' : 'moon', 17) + '<span>' + (dark ? '日间' : '夜间') + '</span>';
+  }
+
   function topbar(activeHref, layout) {
     const me = Store.me();
     const isPortal = layout === 'portal' || layout === 'auth';
-    const links = (NAV.portal).map(function (n) {
-      const active = isPortal && activeHref === n.href;
-      return '<a class="nav-link' + (active ? ' active' : '') + '" href="' + n.href + '">' + esc(n.label) + '</a>';
+    const dark = Store.state.ui.homeTheme === 'dark';
+    const mobileNavOpen = Store.state.ui.mobileNav;
+    const items = isPortal ? NAV.portal : [
+      { label: '门户首页', href: '#/' }, { label: '用户中心', href: '#/console' },
+      { label: '管理后台', href: '#/admin' }, { label: '接入中心', href: '#/hub' }
+    ];
+    const links = items.map(function (n) {
+      const active = activeHref === n.href || (!isPortal && n.href !== '#/' && activeHref.startsWith(n.href + '/'));
+      return '<a class="nav-link' + (active ? ' active' : '') + '" href="' + n.href + '"' +
+        (active ? ' aria-current="page"' : '') + '>' + esc(n.label) + '</a>';
     }).join('');
-    const shortcuts = !isPortal ? '<div class="row" style="gap:4px">' +
-      '<a class="nav-link" href="#/">门户首页</a>' +
-      '<a class="nav-link" href="#/console">用户中心</a>' +
-      '<a class="nav-link" href="#/admin">管理后台</a>' +
-      '<a class="nav-link" href="#/hub">接入中心</a></div>' : '';
     let actions;
     if (me) {
       actions = '<a class="user-chip" href="#/console"><span class="avatar">' + esc(me.realname.slice(0, 1)) + '</span><span>' + esc(me.realname) + '</span></a>' +
-        '<button class="icon-btn" data-action="logout" title="退出登录">' + icon('logout', 16) + '</button>';
+        '<button class="icon-btn account-logout" data-action="logout" aria-label="退出登录">' + icon('logout', 16) + '</button>';
     } else {
       actions = '<a class="btn btn-ghost btn-sm" href="#/login">登录</a><a class="btn btn-primary btn-sm" href="#/register">注册</a>';
     }
+    const theme = '<button type="button" class="theme-toggle" data-action="site-theme" aria-label="切换夜间主题" aria-pressed="' + dark + '">' + themeButtonContent(dark) + '</button>';
+    const mobileAccount = me
+      ? (isPortal ? '<a class="nav-link" href="#/console">用户中心</a>' : '') + '<button type="button" class="nav-link" data-action="logout">退出登录</button>'
+      : '<a class="nav-link" href="#/login">登录</a><a class="nav-link" href="#/register">注册</a>';
     return '<header class="topbar"><div class="topbar-inner">' +
-      '<a class="brand" href="#/"><span class="brand-mark">' + logoMark(20) + '</span><span><span class="brand-name">AI聚合云创</span><span class="brand-sub" style="display:block">AI资源与服务综合门户</span></span></a>' +
-      '<nav class="nav">' + (isPortal ? links : shortcuts) + '</nav>' +
-      '<div class="top-actions">' + actions + '</div>' +
-      '<button class="menu-toggle" data-action="nav-toggle">' + icon('menu', 19) + '</button></div>' +
-      '<div class="mobile-nav' + (Store.state.ui.mobileNav ? ' open' : '') + '">' + NAV.portal.map(function (n) {
-        return '<a class="' + (activeHref === n.href ? 'active' : '') + '" href="' + n.href + '">' + esc(n.label) + '</a>';
-      }).join('') + '</div></header>';
+      '<a class="brand" href="#/"><span class="brand-mark">' + logoMark(20) + '</span><span><span class="brand-name">智算云创AICloud</span><span class="brand-sub" style="display:block">AI资源与服务综合门户</span></span></a>' +
+      '<nav class="nav" aria-label="主导航">' + links + '</nav>' +
+      '<div class="top-actions">' + theme + actions + '</div>' +
+      '<button type="button" class="menu-toggle" data-action="nav-toggle" aria-label="导航菜单" aria-controls="mobile-nav" aria-expanded="' + mobileNavOpen + '">' + icon('menu', 19) + '</button></div>' +
+      '<nav class="mobile-nav' + (mobileNavOpen ? ' open' : '') + '" id="mobile-nav" aria-label="移动导航">' + links + mobileAccount + '</nav></header>';
   }
 
   function sidebar(layout, activeHref) {
     const groups = NAV[layout] || [];
-    return '<aside class="sidebar' + (layout === 'admin' || layout === 'hub' ? ' dark' : '') + '">' +
+    return '<aside class="sidebar">' +
       groups.map(function (g) {
         return '<div class="sidebar-title">' + esc(g.group) + '</div>' + g.items.map(function (it) {
           const active = activeHref === it.href;
@@ -419,17 +459,17 @@
           return '<a class="side-link' + (active ? ' active' : '') + '" href="' + it.href + '">' + icon(it.icon, 17) + '<span>' + esc(it.label) + '</span>' + badge + '</a>';
         }).join('');
       }).join('') +
-      '<div class="side-foot">AI聚合云创平台 · 方案原型 V1.0<br>演示数据，不构成真实业务承诺</div></aside>';
+      '<div class="side-foot">智算云创AICloud平台 · 方案原型 V1.0<br>演示数据，不构成真实业务承诺</div></aside>';
   }
 
   function footer() {
     return '<footer class="footer"><div class="container"><div class="footer-grid">' +
-      '<div><div class="brand" style="margin-bottom:14px"><span class="brand-mark">' + logoMark(20) + '</span><span><span class="brand-name">AI聚合云创</span><span class="brand-sub" style="display:block">AI资源与服务综合门户</span></span></div>' +
+      '<div><div class="brand" style="margin-bottom:14px"><span class="brand-mark">' + logoMark(20) + '</span><span><span class="brand-name">智算云创AICloud</span><span class="brand-sub" style="display:block">AI资源与服务综合门户</span></span></div>' +
       '<p>一个自主品牌门户，多个独立业务系统，一个统一接入中心。平台负责品牌、用户、服务目录、业务入口、接入管理、订单与运营；专业 AI 业务由对应独立系统完成。</p></div>' +
-      '<div><h5>四大核心业务</h5><a href="#/gpu">AI算力</a><a href="#/models">AI大模型</a><a href="#/agents">AI智能体开发</a><a href="#/drama">AI大剧场</a></div>' +
+      '<div><h5>四大核心业务</h5><a href="#/gpu">AI算力</a><a href="#/models">AI大模型</a><a href="#/agents">AI智能体开发</a><a href="#/drama">AI短剧</a></div>' +
       '<div><h5>平台入口</h5><a href="#/console">用户中心</a><a href="#/admin">管理后台</a><a href="#/hub">统一接入中心</a><a href="#/about">关于我们</a><a href="#/login">登录 / 注册</a></div>' +
       '<div><h5>联系与支持</h5><a>商务咨询：400-000-0000（示例）</a><a>邮箱：service@example.com</a><a>工作时间：周一至周五 9:00—18:00</a><a href="#/about">资质与合规信息</a></div>' +
-      '</div><div class="footer-bottom"><span>© 2026 AI聚合云创平台 · 智建云（江西）信息科技有限公司 运营</span>' +
+      '</div><div class="footer-bottom"><span>© 2026 智算云创AICloud平台 · 智建云（江西）信息科技有限公司 运营</span>' +
       '<span>用户协议 · 隐私政策 · ICP备案号待补充</span></div></div></footer>';
   }
 
@@ -480,26 +520,34 @@
     const href = '#/' + path.replace(/^\//, '');
     let body;
     if (layout === 'auth') {
-      body = topbar('#/', 'auth') + html;
+      body = topbar(href, layout) + '<main>' + html + '</main>';
     } else if (layout === 'portal') {
       body = topbar(href, layout) + '<main>' + html + '</main>' + footer();
     } else {
-      body = topbar('', layout) + '<div class="app-shell">' + sidebar(layout, href) +
+      body = topbar(href, layout) + '<div class="app-shell">' + sidebar(layout, href) +
         '<main class="main-pane">' + html + '</main></div>';
     }
+    document.documentElement.dataset.theme = Store.state.ui.homeTheme === 'dark' ? 'dark' : 'light';
     document.getElementById('app').innerHTML = body;
     renderCount++;
     window.scrollTo({ top: 0, behavior: 'instant' });
-    document.title = (out.title ? out.title + ' · ' : '') + 'AI聚合云创 · AI资源与服务综合门户平台';
+    document.title = (out.title ? out.title + ' · ' : '') + '智算云创AICloud · AI资源与服务综合门户平台';
   }
   function go(hash) {
+    Store.state.ui.mobileNav = false;
+    Store.save();
     if (window.location.hash === hash) render();
     else window.location.hash = hash;
-    Store.state.ui.mobileNav = false; Store.save();
   }
 
   /* ---------------- 事件委托 ---------------- */
   document.addEventListener('click', function (e) {
+    const mobileNavLink = e.target.closest('.mobile-nav a');
+    if (mobileNavLink && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      go(mobileNavLink.getAttribute('href'));
+      return;
+    }
     const el = e.target.closest('[data-action]');
     if (!el) return;
     const name = el.getAttribute('data-action');
@@ -543,8 +591,28 @@
   window.addEventListener('hashchange', function () { closeModal(); render(); });
 
   /* 框架级 actions */
-  action('nav-toggle', function () { Store.state.ui.mobileNav = !Store.state.ui.mobileNav; Store.save(); render(); });
-  action('logout', function () { Store.logout(); render(); toast('已退出登录'); });
+  action('nav-toggle', function (button) {
+    const expanded = !Store.state.ui.mobileNav;
+    Store.state.ui.mobileNav = expanded;
+    Store.save();
+    document.getElementById('mobile-nav').classList.toggle('open', expanded);
+    button.setAttribute('aria-expanded', String(expanded));
+  });
+  action('site-theme', function (button) {
+    const dark = Store.state.ui.homeTheme !== 'dark';
+    const theme = dark ? 'dark' : 'light';
+    Store.state.ui.homeTheme = theme;
+    Store.save();
+    document.documentElement.dataset.theme = theme;
+    button.setAttribute('aria-pressed', String(dark));
+    button.innerHTML = themeButtonContent(dark);
+  });
+  action('logout', function () {
+    Store.state.ui.mobileNav = false;
+    Store.logout();
+    render();
+    toast('已退出登录');
+  });
   action('go', function (el, d) { go(d.href); });
   action('reset-demo', function () {
     modal({ title: '重置演示数据', body: '<div class="alert warn">' + icon('alert') + '<span>将清空本地新增的申请、订单、消息与配置修改，恢复到初始示例数据。此操作只影响本浏览器演示环境。</span></div>', okText: '确认重置', onOk: function () { Store.reset(); render(); toast('演示数据已重置'); } });
