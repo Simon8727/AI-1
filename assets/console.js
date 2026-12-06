@@ -20,44 +20,71 @@
   }
   function head(title, desc, actions) { return A.pageHead(title, desc, actions); }
 
-  /* ---------------- 用户首页 ---------------- */
+  /* ---------------- 控制台总览（BuddyGPU 风格自助云算力首页） ---------------- */
   reg('/console', function () {
-    const g = guard(); if (g) return { html: g, title: '用户中心' };
+    const g = guard(); if (g) return { html: g, title: '控制台总览' };
     const u = me();
-    const svcs = mine('userServices'), orders = mine('orders'), projects = mine('projects'), msgs = mine('messages');
-    const unread = msgs.filter(function (m) { return !m.read; }).length;
+    const w = S.wallet(u.id);
+    const insts = mine('gpuInstances');
+    const running = insts.filter(function (x) { return x.status === '运行中' || x.status === '无卡模式' || x.status === '启动中'; });
+    const activeCards = insts.filter(function (x) { return x.status === '运行中'; }).reduce(function (a, b) { return a + (b.gpu_count || 1); }, 0);
+    const myImgs = (st().gpuImages || []).filter(function (x) { return x.imgType === '03' && (!x.owner_id || x.owner_id === u.id); });
+    const txs = (st().walletTransactions || []).filter(function (x) { return x.user_id === u.id; });
+    const hotApps = (st().gpuImages || []).filter(function (x) { return x.imgType === '02'; }).slice(0, 4);
+
     const kpis = [
-      { label: '已授权服务', value: String(svcs.length), foot: '含大模型与算力服务', icon: 'package', delta: '', up: true },
-      { label: '进行中项目', value: String(projects.filter(function (p) { return p.status === '进行中'; }).length), foot: '智能体 / 短剧 / 咨询', icon: 'briefcase' },
-      { label: '全部订单', value: String(orders.length), foot: '含申请与商务记录', icon: 'receipt' },
-      { label: '未读消息', value: String(unread), foot: '订单与服务通知', icon: 'bell' }
+      { label: '账户可用余额', value: A.money(w.balance), foot: '累计充值 ' + A.money(w.total_recharged), icon: 'wallet', delta: '实时可用', up: true },
+      { label: '运行中 GPU 实例', value: running.length + ' / ' + insts.length, foot: '占用 ' + activeCards + ' 张 GPU 卡', icon: 'server' },
+      { label: '我的私有镜像', value: String(myImgs.length), foot: '支持一键复现部署', icon: 'layers' },
+      { label: '累计算力消费', value: A.money(w.total_spent), foot: '含按量与包期账单', icon: 'receipt' }
     ];
-    const html = head('用户首页', '账户概况、已授权服务与近期动态', [
-      '<a class="btn btn-outline btn-sm" href="#/models">' + I('grid', 15) + '浏览服务目录</a>',
-      '<button class="btn btn-primary btn-sm" data-action="consult" data-type="综合咨询">' + I('headset', 15) + '提交商务咨询</button>'
+
+    const html = head('控制台总览', '自助式 GPU 云算力管理、钱包余额、活跃实例与一键部署镜像', [
+      '<button type="button" class="btn btn-outline btn-sm" data-action="open-recharge">' + I('wallet', 15) + '在线充值</button>',
+      '<a class="btn btn-primary btn-sm" href="#/console/create">' + I('zap', 15) + '创建 GPU 实例</a>'
     ]) +
       '<div class="card card-pad mb24" style="background:var(--grad-soft)">' +
       '<div class="row between wrap"><div class="row" style="gap:14px"><span class="avatar lg">' + esc(u.realname.slice(0, 1)) + '</span>' +
-      '<div><div class="h3">' + esc(u.realname) + '，欢迎回来</div><div class="small muted mt6">' + esc(u.role) + ' · ' + esc(u.username) + ' · 上次登录 ' + esc(u.last_login) + '</div></div></div>' +
-      '<div class="row wrap mt16">' + A.pill(u.status === 1 ? '正常' : '已停用', u.status === 1 ? 'green' : 'red') + A.pill('手机已绑定', 'blue') + '</div></div></div>' +
+      '<div><div class="h3">' + esc(u.realname) + ' · 自助算力工作台</div><div class="small muted mt6">' + esc(u.role) + ' · ' + esc(u.username) + ' · 支持按量计费 / 包日 / 包周 / 包月 · 秒级开机</div></div></div>' +
+      '<div class="row wrap" style="gap:8px">' +
+        '<a class="btn btn-soft btn-sm" href="#/console/instances">' + I('server', 14) + '管理实例 (' + insts.length + ')</a>' +
+        '<a class="btn btn-soft btn-sm" href="#/console/images">' + I('layers', 14) + '镜像中心</a>' +
+        '<a class="btn btn-outline btn-sm" href="#/console/billing">' + I('wallet', 14) + '费用账单</a>' +
+      '</div></div></div>' +
       A.kpiGrid(kpis) +
+
       '<div class="grid g2">' +
-      '<div class="panel"><div class="panel-head"><h4 class="h4">已授权服务</h4><a class="small" style="color:var(--blue);font-weight:700" href="#/console/models">查看全部</a></div>' +
-      '<div class="panel-body">' + (svcs.length ? svcs.slice(0, 4).map(function (x) {
-        return '<div class="metric-row"><div><div class="h4" style="font-size:13px">' + esc(x.name) + '</div><div class="tiny muted">' + esc(x.category) + ' · ' + esc(x.access_mode) + '</div></div>' + A.pill(x.status) + '</div>';
-      }).join('') : A.empty('暂无已授权服务')) + '</div></div>' +
-      '<div class="panel"><div class="panel-head"><h4 class="h4">最近订单</h4><a class="small" style="color:var(--blue);font-weight:700" href="#/console/orders">查看全部</a></div>' +
-      '<div class="panel-body">' + (orders.length ? orders.slice(0, 4).map(function (x) {
-        return '<div class="metric-row"><div><div class="h4" style="font-size:13px">' + esc(x.item) + '</div><div class="tiny muted">' + esc(x.order_no) + ' · ' + esc(x.created_at) + '</div></div>' +
-          '<div style="text-align:right"><div class="h4" style="font-size:13px">' + A.money(x.total_amount) + '</div>' + A.pill(x.status) + '</div></div>';
-      }).join('') : A.empty('暂无订单')) + '</div></div></div>' +
-      '<div class="panel mt24"><div class="panel-head"><h4 class="h4">快捷入口</h4></div><div class="panel-body"><div class="grid g4">' +
-      [['cube', '我的大模型服务', '#/console/models'], ['cpu', '我的算力', '#/console/gpu'], ['briefcase', '我的业务项目', '#/console/projects'],
-       ['receipt', '我的订单', '#/console/orders'], ['user', '我的账户', '#/console/profile'], ['bell', '我的消息', '#/console/messages'],
-       ['shield', '安全中心', '#/console/security'], ['grid', '服务目录', '#/models']].map(function (x) {
-        return '<a class="mini-card" href="' + x[2] + '" style="display:flex;align-items:center;gap:10px"><span class="icon-box sm">' + I(x[0], 17) + '</span><span class="h4" style="font-size:13px">' + x[1] + '</span></a>';
+        '<div class="panel"><div class="panel-head"><h4 class="h4">我的 GPU 容器实例</h4><a class="small" style="color:var(--blue);font-weight:700" href="#/console/instances">全部实例</a></div>' +
+        '<div class="panel-body">' + (insts.length ? insts.slice(0, 4).map(function (ins) {
+          const online = ins.status === '运行中' || ins.status === '无卡模式';
+          return '<div class="metric-row"><div><div class="row" style="gap:8px"><span class="status-dot ' + (ins.status === '运行中' ? 'running' : ins.status === '无卡模式' ? 'nogpu' : 'stopped') + '"></span>' +
+            '<b style="font-size:13.5px">' + esc(ins.name) + '</b> ' + A.pill(ins.billing_label) + '</div>' +
+            '<div class="tiny muted mt6">' + esc(ins.gpu_name) + ' × ' + ins.gpu_count + ' · ' + esc(ins.image_name) + '</div></div>' +
+            '<div class="row" style="gap:6px">' +
+              (online
+                ? '<button type="button" class="btn btn-soft btn-sm" data-action="inst-terminal" data-id="' + ins.id + '">终端</button>' +
+                  '<button type="button" class="btn btn-outline btn-sm" data-action="inst-stop" data-id="' + ins.id + '">关机</button>'
+                : '<button type="button" class="btn btn-primary btn-sm" data-action="inst-start" data-id="' + ins.id + '">开机</button>') +
+            '</div></div>';
+        }).join('') : A.empty('暂无容器实例')) + '</div></div>' +
+
+        '<div class="panel"><div class="panel-head"><h4 class="h4">最近钱包收支</h4><a class="small" style="color:var(--blue);font-weight:700" href="#/console/billing">账单明细</a></div>' +
+        '<div class="panel-body">' + (txs.length ? txs.slice(0, 4).map(function (x) {
+          return '<div class="metric-row"><div><div class="h4" style="font-size:13px">' + esc(x.title) + '</div><div class="tiny muted">' + esc(x.created_at) + ' · ' + esc(x.channel) + '</div></div>' +
+            '<div style="text-align:right"><div class="h4 num" style="font-size:13.5px;color:' + (x.amount >= 0 ? 'var(--green)' : 'var(--ink)') + '">' + (x.amount >= 0 ? '+' : '') + A.money(x.amount) + '</div>' +
+            '<div class="tiny muted num">余额 ' + A.money(x.balance_after) + '</div></div></div>';
+        }).join('') : A.empty('暂无流水')) + '</div></div>' +
+      '</div>' +
+
+      '<div class="panel mt24"><div class="panel-head"><h4 class="h4">一键部署热门应用镜像</h4><a class="small" style="color:var(--blue);font-weight:700" href="#/console/images">浏览全部镜像</a></div>' +
+      '<div class="panel-body"><div class="grid g4">' + hotApps.map(function (im) {
+        return '<a class="mini-card" href="#/console/create?img=' + encodeURIComponent(im.id) + '&imgType=' + encodeURIComponent(im.imgType) + '" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px">' +
+          '<div><div class="row between">' + A.pill('CUDA ' + im.cuda, 'blue') + '<span class="tiny muted">' + im.size_gb + 'GB</span></div>' +
+          '<div class="h4 mt10" style="font-size:13.5px">' + esc(im.name) + '</div>' +
+          '<div class="tiny muted mt6">' + esc((im.ports || []).slice(0, 2).join(' · ')) + '</div></div>' +
+          '<span class="small" style="color:var(--blue);font-weight:750">预选此镜像创建实例 →</span></a>';
       }).join('') + '</div></div></div>';
-    return { html: html, title: '用户首页' };
+    return { html: html, title: '控制台总览' };
   });
 
   /* ---------------- 我的大模型服务 ---------------- */
@@ -93,36 +120,7 @@
     return { html: html, title: '我的大模型服务' };
   });
 
-  /* ---------------- 我的算力 ---------------- */
-  reg('/console/gpu', function () {
-    const g = guard(); if (g) return { html: g, title: '我的算力' };
-    const list = mine('orders').filter(function (x) { return x.category === 'AI算力'; });
-    const html = head('我的算力', 'GPU 租赁订单、实例入口、租期与状态') +
-      '<div class="alert warn">' + I('alert') + '<span><b>数据口径</b> · 方案 3.3 约定：若外部 GPU 或项目系统没有开放数据接口，首期用户中心只展示门户侧申请记录及外部访问入口，<b>不虚构实时资源状态</b>。下表中的实例与用量不做实时展示。</span></div>' +
-      A.kpiGrid([
-        { label: '算力订单', value: String(list.length), foot: '含申请记录', icon: 'receipt' },
-        { label: '已确认', value: String(list.filter(function (x) { return x.status === '已确认'; }).length), foot: '门户侧状态', icon: 'checkCircle' },
-        { label: '待审核', value: String(list.filter(function (x) { return x.status === '待审核'; }).length), foot: '运营人工审核', icon: 'clock' },
-        { label: '外部系统状态', value: '按同步', foot: '以 Webhook 回传为准', icon: 'plug' }
-      ]) +
-      '<div class="panel"><div class="panel-head"><h4 class="h4">GPU 租赁申请与订单</h4><a class="btn btn-primary btn-sm" href="#/gpu">申请新算力</a></div><div class="panel-body flush">' +
-      A.toolbar({ placeholder: '搜索订单号或产品…', target: 'my-gpu-table', selects: [{ key: 'status', options: ['全部状态', '已确认', '待审核', '已取消'] }] }) +
-      A.table([
-        { label: '订单编号', render: function (x) { return '<div class="cell-main">' + esc(x.order_no) + '</div><div class="cell-sub">' + esc(x.created_at) + '</div>'; } },
-        { label: '产品 / 配置', render: function (x) { return '<div class="cell-main">' + esc(x.item) + '</div><div class="cell-sub">' + esc(x.source) + '</div>'; } },
-        { label: '金额', render: function (x) { return '<b>' + A.money(x.total_amount) + '</b>'; } },
-        { label: '订单状态', render: function (x) { return A.pill(x.status) + ' ' + A.pill(x.payment_status); } },
-        { label: '操作', width: '160px', render: function (x) {
-          return '<div class="row-actions"><button class="btn btn-outline btn-sm" data-action="order-detail" data-id="' + x.id + '">详情</button>' +
-            (x.status === '已确认' ? '<button class="btn btn-soft btn-sm" data-action="access" data-id="app_gpu" data-name="GPU 算力管理系统">进入系统</button>' : '') + '</div>';
-        } }
-      ], list, { id: 'my-gpu-table', footer: '租期与实例状态以外部算力系统同步数据为准' }) + '</div></div>' +
-      '<div class="card card-pad mt24"><h3 class="h3 mb16">状态同步机制</h3><div class="grid g4">' +
-      [['send', '门户提交申请', '生成申请 / 订单记录'], ['plug', '接入中心路由', '已具备 API 时调用外部系统'], ['webhook', 'Webhook 回传', '验签、时间戳与防重放'], ['refresh', '状态更新', '门户更新订单并通知用户']].map(function (x) {
-        return '<div class="mini-card"><span class="icon-box sm">' + I(x[0], 17) + '</span><div class="h4 mt10" style="font-size:13px">' + x[1] + '</div><div class="small muted">' + x[2] + '</div></div>';
-      }).join('') + '</div></div>';
-    return { html: html, title: '我的算力' };
-  });
+  /* /console/gpu 已由 gpu-console.js 升级为完整「容器实例」页面 */
 
   /* ---------------- 我的业务项目 ---------------- */
   reg('/console/projects', function () {

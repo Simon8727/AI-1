@@ -161,26 +161,36 @@
     return { html: html, title: '大模型目录管理' };
   });
 
-  /* ==================== 算力产品管理 ==================== */
+  /* ==================== K8s 算力节点与定价（路线 2 自建算力集群） ==================== */
   reg('/admin/gpu', function () {
     const s = st();
-    const html = head('算力产品管理', 'GPU 产品规格、价格与可租状态（可由外部系统同步）') +
-      '<div class="alert info">' + I('info') + '<span>方案 3.3 约定：外部 GPU 系统未开放数据接口时，首期只展示门户侧产品信息与申请记录，不虚构实时资源状态。可租状态应通过同步记录或 Webhook 更新。</span></div>' +
+    const totalCards = s.gpuProducts.reduce(function (a, b) { return a + (b.total_cards || 8); }, 0);
+    const freeCards = s.gpuProducts.reduce(function (a, b) { return a + (b.stock || 0); }, 0);
+    const runningInsts = (s.gpuInstances || []).filter(function (x) { return x.status === '运行中'; }).length;
+    const html = head('K8s 算力节点与定价管理', '路线 2 自建 GPU 容器集群：宿主机余卡调度、Harbor 镜像仓与四档计费定价', [
+      '<a class="btn btn-outline btn-sm" href="#/hub">' + I('plug', 15) + '集群与网关配置</a>'
+    ]) +
+      '<div class="alert info">' + I('server') + '<span><b>自建集群运行底座（路线 2）</b> · Kubernetes + NVIDIA GPU Operator 调度 · Harbor 私有镜像仓（' + (s.gpuImages || []).length + ' 个镜像）· JuiceFS / NVMe 存储 · Prometheus DCGM 监控在线。</span></div>' +
+      A.kpiGrid([
+        { label: '纳管 GPU 物理节点', value: String(s.gpuProducts.length) + ' 台', foot: '华东 / 华北 / 华南 / 西北', icon: 'server' },
+        { label: 'GPU 总卡数 / 空闲', value: freeCards + ' / ' + totalCards + ' 卡', foot: '实时可调度库存', icon: 'cpu' },
+        { label: '全平台运行中容器', value: String(runningInsts), foot: 'Pod 状态健康', icon: 'activity' },
+        { label: 'Harbor 托管镜像', value: String((s.gpuImages || []).length), foot: '含官方 / 应用 / 私有快照', icon: 'layers' }
+      ]) +
       '<div class="panel"><div class="panel-body flush">' +
-      A.toolbar({ placeholder: '搜索 GPU 型号或用途…', target: 'admin-gpu-table', selects: [{ key: 'status', options: ['全部状态', '可租', '需预约'] }] }) +
+      A.toolbar({ placeholder: '搜索 GPU 型号、区域或 K8s 节点…', target: 'admin-gpu-table', selects: [{ key: 'status', options: ['全部状态', '可租', '需预约'] }] }) +
       A.table([
-        { label: 'GPU 型号', render: function (g) { return '<div class="cell-main">' + esc(g.name) + '</div><div class="cell-sub">' + esc(g.tag) + '</div>'; } },
-        { label: '显存 / 卡数', render: function (g) { return esc(g.vram) + ' × ' + g.gpu_count; } },
-        { label: 'CPU / 内存', render: function (g) { return esc(g.cpu) + ' / ' + esc(g.memory); } },
-        { label: '小时价', render: function (g) { return '<b>¥' + g.price_hour.toFixed(1) + '</b>'; } },
-        { label: '月租价', render: function (g) { return '<b>' + A.money(g.price_month) + '</b>'; } },
-        { label: '可用 / 状态', render: function (g) { return g.stock + ' 台 · ' + A.pill(g.rent_status); } },
+        { label: 'GPU 型号 / K8s 节点', render: function (g) { return '<div class="cell-main">' + esc(g.name) + '</div><div class="cell-sub">' + esc(g.region || '') + ' · <code>' + esc(g.node_id || g.tag) + '</code></div>'; } },
+        { label: '单卡显存 / CPU', render: function (g) { return esc(g.vram) + ' · ' + esc(g.cpu) + ' / ' + esc(g.memory); } },
+        { label: '按量 / 包日', render: function (g) { return '<b class="num">¥' + g.price_hour.toFixed(2) + '/时</b><div class="cell-sub num">¥' + (g.price_day || 0) + '/天</div>'; } },
+        { label: '包周 / 包月', render: function (g) { return '<b class="num">¥' + (g.price_week || 0) + '/周</b><div class="cell-sub num">' + A.money(g.price_month) + '/月</div>'; } },
+        { label: '空闲卡数 / 状态', render: function (g) { return g.stock + ' / ' + (g.total_cards || 8) + ' 卡 · ' + A.pill(g.rent_status); } },
         { label: '操作', width: '150px', render: function (g) {
-          return '<div class="row-actions"><button class="btn btn-outline btn-sm" data-action="edit-gpu" data-id="' + g.id + '">编辑</button>' +
+          return '<div class="row-actions"><button class="btn btn-outline btn-sm" data-action="edit-gpu" data-id="' + g.id + '">调价/库存</button>' +
             '<button class="btn btn-soft btn-sm" data-action="toggle-gpu" data-id="' + g.id + '">切换状态</button></div>';
         } }
-      ], s.gpuProducts, { id: 'admin-gpu-table', footer: '库存与实例状态以外部算力系统同步数据为准' }) + '</div></div>';
-    return { html: html, title: '算力产品管理' };
+      ], s.gpuProducts, { id: 'admin-gpu-table', footer: '管理员修改四档价格或维护状态后，用户端「算力市场」实时生效' }) + '</div></div>';
+    return { html: html, title: 'K8s 算力节点与定价' };
   });
 
   /* ==================== 外部接入管理（后台入口） ==================== */
@@ -440,17 +450,21 @@
   act('edit-gpu', function (el, d) {
     const g = st().gpuProducts.find(function (x) { return x.id === d.id; }); if (!g) return;
     A.modal({ title: '编辑算力产品 · ' + g.name, body: '<div class="form-grid">' +
-      A.field('小时价（元）', 'price_hour', g.price_hour, { type: 'number' }) +
-      A.field('月租价（元）', 'price_month', g.price_month, { type: 'number' }) +
-      A.field('可用数量', 'stock', g.stock, { type: 'number' }) +
+      A.field('按量小时价（元）', 'price_hour', g.price_hour, { type: 'number' }) +
+      A.field('包日价（元/天）', 'price_day', g.price_day || 0, { type: 'number' }) +
+      A.field('包周价（元/周）', 'price_week', g.price_week || 0, { type: 'number' }) +
+      A.field('包月价（元/月）', 'price_month', g.price_month, { type: 'number' }) +
+      A.field('可用卡数', 'stock', g.stock, { type: 'number' }) +
       A.field('可租状态', 'rent_status', g.rent_status, { type: 'select', options: ['可租', '需预约', '暂不可租'] }) +
-      '</div><div class="note-box">库存与实例状态以外部算力系统同步数据为准；门户不虚构实时资源状态。</div>',
+      '</div>',
       okText: '保存', onOk: function () {
         g.price_hour = Number(A.formVal('price_hour')) || g.price_hour;
+        g.price_day = Number(A.formVal('price_day')) || g.price_day;
+        g.price_week = Number(A.formVal('price_week')) || g.price_week;
         g.price_month = Number(A.formVal('price_month')) || g.price_month;
-        g.stock = Number(A.formVal('stock')) || 0; g.rent_status = A.formVal('rent_status'); S.save();
+        g.stock = Math.max(0, Number(A.formVal('stock')) || 0); g.rent_status = A.formVal('rent_status'); S.save();
         S.audit('算力产品管理', '编辑算力产品', g.name);
-        A.toast('算力产品已更新'); A.render();
+        A.toast('算力产品定价与库存已同步更新'); A.render();
       } });
   });
   act('toggle-gpu', function (el, d) {

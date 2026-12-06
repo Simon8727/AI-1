@@ -1,25 +1,24 @@
-/* 智算云创AICloud平台 · 演示数据层
-   数据结构对齐《正式建设方案 V1.0》第 6 章首期核心表
-   所有数据均为示例数据，仅用于原型演示；生产环境由 PostgreSQL 持久化 */
+/* 智算云创AICloud平台 · 演示数据层（BuddyGPU 风格自助云算力控制台升级版）
+   所有数据均为前端原型演示数据，自动持久化至浏览器 localStorage */
 (function () {
   const S = {};
 
   S.meta = {
     brand: '智算云创AICloud',
-    slogan: 'AI资源与服务综合门户平台',
-    version: 'V1.0 原型',
+    slogan: '自助式 GPU 云算力控制台与 AI 服务平台',
+    version: 'V2.0 自助算力控制台',
     demo: true,
-    notice: '本环境为方案原型演示，服务目录、GPU 状态、订单与接入系统均为示例数据；外部系统未开放接口时不展示实时资源状态。'
+    notice: '当前为前端自助云算力控制台交互原型，支持完整选配、按量/包日/包周/包月计费、在线充值、镜像管理与实例启停体验（本地持久化）。'
   };
 
   /* 1 users */
   S.users = [
-    { id: 'u_1001', username: 'demo', realname: '张启明', phone: '138****6621', email: 'demo@aiyunchuang.example', password_hash: 'demo123456', status: 1, role: '个人用户', tenant_id: null, created_at: '2026-08-12 09:24', last_login: '2026-11-19 21:08' },
-    { id: 'u_1002', username: 'admin', realname: '平台管理员', phone: '139****0088', email: 'admin@aiyunchuang.example', password_hash: 'admin123456', status: 1, role: '超级管理员', tenant_id: null, created_at: '2026-07-01 10:00', last_login: '2026-11-19 22:41' },
-    { id: 'u_1003', username: 'liwei', realname: '李薇', phone: '137****4412', email: 'liwei@huazhu.example', password_hash: '***', status: 1, role: '企业管理员', tenant_id: 't_2001', created_at: '2026-08-20 14:32', last_login: '2026-11-18 16:20' },
-    { id: 'u_1004', username: 'chenhao', realname: '陈昊', phone: '186****9033', email: 'chenhao@xingtu.example', password_hash: '***', status: 1, role: '企业成员', tenant_id: 't_2002', created_at: '2026-09-03 11:05', last_login: '2026-11-17 09:12' },
-    { id: 'u_1005', username: 'wangfang', realname: '王芳', phone: '135****7781', email: 'wangfang@example.com', password_hash: '***', status: 1, role: '个人用户', tenant_id: null, created_at: '2026-09-18 19:47', last_login: '2026-11-16 20:33' },
-    { id: 'u_1006', username: 'zhaolei', realname: '赵磊', phone: '188****2250', email: 'zhaolei@lanhai.example', password_hash: '***', status: 0, role: '个人用户', tenant_id: null, created_at: '2026-10-06 08:51', last_login: '2026-10-29 13:44' }
+    { id: 'u_1001', username: 'demo', realname: '张启明', phone: '138****6621', email: 'demo@aiyunchuang.example', password_hash: 'demo123456', status: 1, role: '个人开发者', tenant_id: null, created_at: '2026-08-12 09:24', last_login: '2026-12-06 16:40' },
+    { id: 'u_1002', username: 'admin', realname: '平台管理员', phone: '139****0088', email: 'admin@aiyunchuang.example', password_hash: 'admin123456', status: 1, role: '超级管理员', tenant_id: null, created_at: '2026-07-01 10:00', last_login: '2026-12-06 16:12' },
+    { id: 'u_1003', username: 'liwei', realname: '李薇', phone: '137****4412', email: 'liwei@huazhu.example', password_hash: '***', status: 1, role: '企业管理员', tenant_id: 't_2001', created_at: '2026-08-20 14:32', last_login: '2026-12-05 16:20' },
+    { id: 'u_1004', username: 'chenhao', realname: '陈昊', phone: '186****9033', email: 'chenhao@xingtu.example', password_hash: '***', status: 1, role: '企业成员', tenant_id: 't_2002', created_at: '2026-09-03 11:05', last_login: '2026-12-04 09:12' },
+    { id: 'u_1005', username: 'wangfang', realname: '王芳', phone: '135****7781', email: 'wangfang@example.com', password_hash: '***', status: 1, role: '个人开发者', tenant_id: null, created_at: '2026-09-18 19:47', last_login: '2026-12-03 20:33' },
+    { id: 'u_1006', username: 'zhaolei', realname: '赵磊', phone: '188****2250', email: 'zhaolei@lanhai.example', password_hash: '***', status: 0, role: '个人开发者', tenant_id: null, created_at: '2026-10-06 08:51', last_login: '2026-11-29 13:44' }
   ];
 
   /* 2 tenants / 3 memberships */
@@ -35,10 +34,10 @@
 
   /* 4 roles / 5 permissions */
   S.roles = [
-    { id: 'r_1', code: 'PORTAL_USER', name: '门户注册用户', scope: '前台', users: 1248, desc: '浏览服务目录、提交业务申请、查看自己的订单' },
-    { id: 'r_2', code: 'TENANT_ADMIN', name: '企业管理员', scope: '企业', users: 36, desc: '管理企业成员、查看企业订单与服务' },
-    { id: 'r_3', code: 'OPS_EDITOR', name: '运营编辑', scope: '后台', users: 4, desc: '内容、服务目录、案例与 Banner 维护' },
-    { id: 'r_4', code: 'OPS_ADMIN', name: '运营管理员', scope: '后台', users: 2, desc: '用户、订单、客户、接入配置管理' },
+    { id: 'r_1', code: 'PORTAL_USER', name: '算力平台用户', scope: '前台', users: 1248, desc: '自助租用 GPU 实例、镜像管理、钱包充值与账单查看' },
+    { id: 'r_2', code: 'TENANT_ADMIN', name: '企业管理员', scope: '企业', users: 36, desc: '管理企业成员、共享算力池、企业订单与发票' },
+    { id: 'r_3', code: 'OPS_EDITOR', name: '运营编辑', scope: '后台', users: 4, desc: '镜像推荐、服务目录、案例与公告维护' },
+    { id: 'r_4', code: 'OPS_ADMIN', name: '运营管理员', scope: '后台', users: 2, desc: '用户、算力节点、订单、客户与接入配置管理' },
     { id: 'r_5', code: 'SUPER_ADMIN', name: '超级管理员', scope: '后台', users: 1, desc: '全部权限，含密钥引用与安全审计' }
   ];
   S.permissions = [
@@ -52,8 +51,8 @@
 
   /* 7 service_categories —— 四大核心业务 */
   S.serviceCategories = [
-    { id: 'c_02', name: 'AI算力', code: 'GPU', icon: 'cpu', desc: 'GPU 产品、配置、可租状态与租赁申请' },
-    { id: 'c_01', name: 'AI大模型', code: 'LLM', icon: 'cube', desc: '大模型目录、能力说明、计费与访问入口' },
+    { id: 'c_02', name: 'AI算力', code: 'GPU', icon: 'cpu', desc: '自助 GPU 容器实例、按量/包日/包周/包月灵活计费、秒级开机' },
+    { id: 'c_01', name: 'AI大模型', code: 'LLM', icon: 'cube', desc: '大模型目录、能力说明、计费与 API 访问入口' },
     { id: 'c_03', name: 'AI智能体开发', code: 'AGENT', icon: 'bot', desc: '定制开发、案例、需求提交与商务对接' },
     { id: 'c_04', name: 'AI短剧', code: 'DRAMA', icon: 'film', desc: '制作能力、套餐、案例与合作咨询' }
   ];
@@ -64,7 +63,7 @@
     { id: 's_02', category_id: 'c_01', name: '多模态视觉理解服务', description: '图像识别、文档解析、图表理解与视觉问答，支持图片与文件输入。', service_type: 'MODEL_API', integration_app_id: 'app_model', access_mode: 'API', price_mode: '按量', price: '¥0.03 / 次 起', status: 1, tags: ['视觉', 'OCR'], created_at: '2026-08-01' },
     { id: 's_03', category_id: 'c_01', name: '代码生成与研发辅助', description: '代码补全、单测生成、代码审查与研发知识问答，支持 IDE 插件接入。', service_type: 'MODEL_API', integration_app_id: 'app_model', access_mode: 'API', price_mode: '按量', price: '¥0.018 / 千 tokens 起', status: 1, tags: ['代码', '研发'], created_at: '2026-08-06' },
     { id: 's_04', category_id: 'c_01', name: '向量化与检索增强服务', description: '文本向量化、知识库构建与 RAG 检索接口，供企业知识助手调用。', service_type: 'MODEL_API', integration_app_id: 'app_model', access_mode: 'API', price_mode: '询价', price: '按项目报价', status: 1, tags: ['RAG', '知识库'], created_at: '2026-08-11' },
-    { id: 's_05', category_id: 'c_02', name: 'GPU 按需算力租赁', description: '按小时 / 月 / 年租用 GPU 实例，适用于模型推理、微调与渲染任务。', service_type: 'GPU_RENT', integration_app_id: 'app_gpu', access_mode: 'SSO', price_mode: '固定', price: '¥6.8 / 卡时 起', status: 1, hot: true, tags: ['按量', '弹性'], created_at: '2026-08-02' },
+    { id: 's_05', category_id: 'c_02', name: 'GPU 自助容器算力', description: '支持按量计费、包日、包周、包月，秒级创建实例并预装主流 AI 镜像。', service_type: 'GPU_RENT', integration_app_id: 'app_gpu', access_mode: 'SSO', price_mode: '按量 / 包期', price: '¥2.18 / 卡时 起', status: 1, hot: true, tags: ['按量', '包日/周/月'], created_at: '2026-08-02' },
     { id: 's_06', category_id: 'c_02', name: '专属算力资源池', description: '为企业预留独占 GPU 资源，支持固定租期、专属网络与运维保障。', service_type: 'GPU_RENT', integration_app_id: 'app_gpu', access_mode: 'URL', price_mode: '询价', price: '按配置报价', status: 1, tags: ['独占', '企业'], created_at: '2026-08-15' },
     { id: 's_07', category_id: 'c_03', name: '企业知识助手定制开发', description: '基于企业文档与业务系统构建问答、检索与流程助手，含需求梳理到交付验收。', service_type: 'PROJECT', integration_app_id: 'app_agent', access_mode: 'URL', price_mode: '询价', price: '项目制报价', status: 1, hot: true, tags: ['定制', '知识库'], created_at: '2026-08-03' },
     { id: 's_08', category_id: 'c_03', name: '业务流程智能体开发', description: '面向工单、审核、报表、客服等流程的智能体开发与系统集成。', service_type: 'PROJECT', integration_app_id: 'app_agent', access_mode: 'URL', price_mode: '询价', price: '项目制报价', status: 1, tags: ['流程', '集成'], created_at: '2026-08-09' },
@@ -88,40 +87,237 @@
     { id: 'md_08', name: '图像生成模型', vendor: '第三方服务（示例）', type: '图像生成', capability: '文生图 / 图生图', price_mode: '询价', price: '按调用量报价', access: '安全跳转', status: 0, app: 'app_model' }
   ];
 
-  /* 17 gpu_products */
+  /* 17 gpu_products —— 升级为 BuddyGPU 风格宿主机/算力规格池（单卡基准，支持 1/2/4/8 卡弹性选配与 4 种计费周期） */
   S.gpuProducts = [
-    { id: 'g_01', name: 'NVIDIA RTX PRO 6000', vram: '96GB', gpu_count: 1, cpu: '16 vCPU', memory: '64GB', storage: '1TB NVMe', bandwidth: '25Gbps', price_hour: 8.8, price_month: 4280, stock: 6, rent_status: '可租', status: 1, tag: '推理 / 微调' },
-    { id: 'g_02', name: 'NVIDIA H100 80GB SXM', vram: '80GB', gpu_count: 1, cpu: '24 vCPU', memory: '128GB', storage: '2TB NVMe', bandwidth: '100Gbps', price_hour: 18.6, price_month: 9600, stock: 2, rent_status: '可租', status: 1, tag: '大模型训练' },
-    { id: 'g_03', name: 'NVIDIA A100 80GB', vram: '80GB', gpu_count: 1, cpu: '20 vCPU', memory: '96GB', storage: '1.5TB NVMe', bandwidth: '50Gbps', price_hour: 12.4, price_month: 6480, stock: 4, rent_status: '可租', status: 1, tag: '训练 / 推理' },
-    { id: 'g_04', name: 'NVIDIA RTX 4090 × 4', vram: '24GB × 4', gpu_count: 4, cpu: '32 vCPU', memory: '128GB', storage: '2TB NVMe', bandwidth: '25Gbps', price_hour: 15.2, price_month: 7880, stock: 3, rent_status: '可租', status: 1, tag: '多卡并行' },
-    { id: 'g_05', name: 'NVIDIA L40S', vram: '48GB', gpu_count: 1, cpu: '16 vCPU', memory: '64GB', storage: '1TB NVMe', bandwidth: '25Gbps', price_hour: 6.8, price_month: 3380, stock: 9, rent_status: '可租', status: 1, tag: '高性价比推理' },
-    { id: 'g_06', name: 'NVIDIA H200 141GB', vram: '141GB', gpu_count: 1, cpu: '28 vCPU', memory: '160GB', storage: '3TB NVMe', bandwidth: '100Gbps', price_hour: 24.0, price_month: 12800, stock: 0, rent_status: '需预约', status: 1, tag: '超大显存' }
+    {
+      id: 'g_4090_hz', node_id: 'hz-a1-node08', region: '华东一区 · 杭州', region_code: 'hz',
+      name: 'NVIDIA RTX 4090', series: 'RTX 4090', vram: '24GB', vram_gb: 24, gpu_count: 1, max_gpus: 8,
+      cpu: '16 vCPU', cpu_cores: 16, memory: '64GB', ram_gb: 64, storage: '50GB NVMe', disk_sys: 30, disk_data_max: 2000,
+      bandwidth: '25Gbps', interconnect: 'PCIe 4.0 ×16', cuda_max: '12.4',
+      price_hour: 2.18, price_day: 44.0, price_week: 278.0, price_month: 1080,
+      stock: 6, total_cards: 8, rent_status: '可租', status: 1, tag: '高性价比 / 绘图推理', hot: true
+    },
+    {
+      id: 'g_4090_bj', node_id: 'bj-b2-node14', region: '华北二区 · 北京', region_code: 'bj',
+      name: 'NVIDIA RTX 4090D', series: 'RTX 4090', vram: '24GB', vram_gb: 24, gpu_count: 1, max_gpus: 4,
+      cpu: '14 vCPU', cpu_cores: 14, memory: '48GB', ram_gb: 48, storage: '50GB NVMe', disk_sys: 30, disk_data_max: 1500,
+      bandwidth: '20Gbps', interconnect: 'PCIe 4.0 ×16', cuda_max: '12.4',
+      price_hour: 1.98, price_day: 39.8, price_week: 252.0, price_month: 960,
+      stock: 4, total_cards: 8, rent_status: '可租', status: 1, tag: '入门首选 / 调试'
+    },
+    {
+      id: 'g_l40s_sz', node_id: 'sz-c1-node05', region: '华南一区 · 深圳', region_code: 'sz',
+      name: 'NVIDIA L40S 48GB', series: 'L40S', vram: '48GB', vram_gb: 48, gpu_count: 1, max_gpus: 8,
+      cpu: '16 vCPU', cpu_cores: 16, memory: '64GB', ram_gb: 64, storage: '100GB NVMe', disk_sys: 30, disk_data_max: 2000,
+      bandwidth: '25Gbps', interconnect: 'PCIe 4.0 ×16', cuda_max: '12.4',
+      price_hour: 4.80, price_day: 96.0, price_week: 598.0, price_month: 2380,
+      stock: 8, total_cards: 8, rent_status: '可租', status: 1, tag: '中大型推理 / 渲染', hot: true
+    },
+    {
+      id: 'g_pro6000_hz', node_id: 'hz-a2-node03', region: '华东一区 · 杭州', region_code: 'hz',
+      name: 'NVIDIA RTX PRO 6000', series: 'RTX PRO 6000', vram: '96GB', vram_gb: 96, gpu_count: 1, max_gpus: 4,
+      cpu: '20 vCPU', cpu_cores: 20, memory: '96GB', ram_gb: 96, storage: '100GB NVMe', disk_sys: 30, disk_data_max: 2000,
+      bandwidth: '50Gbps', interconnect: 'PCIe 5.0 ×16', cuda_max: '12.8',
+      price_hour: 8.60, price_day: 175.0, price_week: 1090.0, price_month: 4180,
+      stock: 4, total_cards: 4, rent_status: '可租', status: 1, tag: '单卡超大显存 / 70B 推理', hot: true
+    },
+    {
+      id: 'g_a100_bj', node_id: 'bj-b1-node02', region: '华北二区 · 北京', region_code: 'bj',
+      name: 'NVIDIA A100 80GB SXM', series: 'A100', vram: '80GB', vram_gb: 80, gpu_count: 1, max_gpus: 8,
+      cpu: '20 vCPU', cpu_cores: 20, memory: '112GB', ram_gb: 112, storage: '100GB NVMe', disk_sys: 30, disk_data_max: 2000,
+      bandwidth: '100Gbps RDMA', interconnect: 'NVLink 600GB/s', cuda_max: '12.4',
+      price_hour: 10.80, price_day: 218.0, price_week: 1360.0, price_month: 5280,
+      stock: 5, total_cards: 8, rent_status: '可租', status: 1, tag: '微调训练 / NVLink'
+    },
+    {
+      id: 'g_h100_qy', node_id: 'qy-d1-node01', region: '西北枢纽 · 庆阳', region_code: 'qy',
+      name: 'NVIDIA H100 80GB SXM', series: 'H100', vram: '80GB', vram_gb: 80, gpu_count: 1, max_gpus: 8,
+      cpu: '24 vCPU', cpu_cores: 24, memory: '128GB', ram_gb: 128, storage: '200GB NVMe', disk_sys: 30, disk_data_max: 2000,
+      bandwidth: '400Gbps IB', interconnect: 'NVLink 900GB/s', cuda_max: '12.6',
+      price_hour: 16.80, price_day: 338.0, price_week: 2120.0, price_month: 8280,
+      stock: 4, total_cards: 8, rent_status: '可租', status: 1, tag: 'FP8 旗舰训练 / IB 集群'
+    },
+    {
+      id: 'g_h200_qy', node_id: 'qy-d2-node04', region: '西北枢纽 · 庆阳', region_code: 'qy',
+      name: 'NVIDIA H200 141GB SXM', series: 'H200', vram: '141GB', vram_gb: 141, gpu_count: 1, max_gpus: 8,
+      cpu: '28 vCPU', cpu_cores: 28, memory: '192GB', ram_gb: 192, storage: '200GB NVMe', disk_sys: 30, disk_data_max: 2000,
+      bandwidth: '400Gbps IB', interconnect: 'NVLink 900GB/s', cuda_max: '12.8',
+      price_hour: 22.50, price_day: 458.0, price_week: 2880.0, price_month: 11200,
+      stock: 0, total_cards: 8, rent_status: '需预约', status: 1, tag: 'HBM3e 141G / 超大模型'
+    }
   ];
 
-  /* 10 integration_apps —— 字段对齐方案 4.5 */
+  /* 镜像库 —— imgType: '01' 官方基础镜像 | '02' 社区应用镜像 | '03' 我的私有镜像 */
+  S.gpuImages = [
+    {
+      id: 'IMGODFT2026112600000000000000019', imgType: '01', category: '基础镜像',
+      name: 'PyTorch 2.4.1 / CUDA 12.4 / Python 3.11',
+      os: 'Ubuntu 22.04 LTS', framework: 'PyTorch 2.4.1', cuda: '12.4', python: '3.11',
+      size_gb: 14.2, min_vram: 16, ports: ['8888 (JupyterLab)', '6006 (TensorBoard)'],
+      desc: '官方标准深度学习镜像，预装 PyTorch 2.4.1、CUDA 12.4、cuDNN 9、JupyterLab、Miniconda 与国内加速源。',
+      tags: ['官方推荐', 'PyTorch', 'CUDA 12.4'], official: true, created_at: '2026-11-26'
+    },
+    {
+      id: 'IMGODFT2026112000000000000000012', imgType: '01', category: '基础镜像',
+      name: 'PyTorch 2.3.1 / CUDA 12.1 / Python 3.10',
+      os: 'Ubuntu 22.04 LTS', framework: 'PyTorch 2.3.1', cuda: '12.1', python: '3.10',
+      size_gb: 13.6, min_vram: 12, ports: ['8888 (JupyterLab)', '6006 (TensorBoard)'],
+      desc: '兼容最广泛的经典 PyTorch 环境，适合 Stable Diffusion、Diffusers 及绝大多数开源仓库直接运行。',
+      tags: ['高兼容', 'PyTorch', 'CUDA 12.1'], official: true, created_at: '2026-11-20'
+    },
+    {
+      id: 'IMGODFT2026111800000000000000008', imgType: '01', category: '基础镜像',
+      name: 'vLLM 0.6.4 + SGLang / CUDA 12.4',
+      os: 'Ubuntu 22.04 LTS', framework: 'vLLM 0.6.4', cuda: '12.4', python: '3.11',
+      size_gb: 16.8, min_vram: 24, ports: ['8000 (OpenAI API)', '8888 (JupyterLab)'],
+      desc: '面向高吞吐大模型在线推理优化，内置 FlashAttention-2、PagedAttention 与 OpenAI 兼容网关。',
+      tags: ['推理加速', 'vLLM', 'CUDA 12.4'], official: true, created_at: '2026-11-18'
+    },
+    {
+      id: 'IMGODFT2026111000000000000000005', imgType: '01', category: '基础镜像',
+      name: 'TensorFlow 2.17 / CUDA 12.3 / Python 3.11',
+      os: 'Ubuntu 22.04 LTS', framework: 'TensorFlow 2.17', cuda: '12.3', python: '3.11',
+      size_gb: 11.4, min_vram: 12, ports: ['8888 (JupyterLab)', '6006 (TensorBoard)'],
+      desc: '内置 TensorFlow 2.17、Keras 3、JAX GPU 支持与常用科学计算库。',
+      tags: ['TensorFlow', 'CUDA 12.3'], official: true, created_at: '2026-11-10'
+    },
+    {
+      id: 'IMGODFT2026110200000000000000001', imgType: '01', category: '基础镜像',
+      name: 'Ubuntu 22.04 Base / CUDA 12.4 Clean',
+      os: 'Ubuntu 22.04 LTS', framework: 'Base CUDA', cuda: '12.4', python: '3.11',
+      size_gb: 6.8, min_vram: 8, ports: ['22 (SSH)', '8888 (JupyterLab)'],
+      desc: '极简纯净 CUDA 12.4 + cuDNN 运行时环境，适合自定义 Docker 构建或完全自主配置依赖的团队。',
+      tags: ['纯净系统', 'CUDA 12.4'], official: true, created_at: '2026-11-02'
+    },
+    {
+      id: 'IMGAPP2026120100000000000000101', imgType: '02', category: '应用镜像',
+      name: 'DeepSeek-R1-Distill + vLLM + Open-WebUI',
+      os: 'Ubuntu 22.04 LTS', framework: 'vLLM + Open-WebUI', cuda: '12.4', python: '3.11',
+      size_gb: 28.5, min_vram: 24, ports: ['3000 (Open-WebUI)', '8000 (API)', '8888 (JupyterLab)'],
+      desc: '开机即用 DeepSeek-R1 推理服务与可视化对话界面，内置模型权重高速内网拉取脚本，支持 OpenAI API 协议。',
+      tags: ['热门', 'DeepSeek', '一键部署'], official: false, author: '智算官方应用市场', created_at: '2026-12-01'
+    },
+    {
+      id: 'IMGAPP2026112900000000000000102', imgType: '02', category: '应用镜像',
+      name: 'ComfyUI 完整版 + FLUX.1-dev + 常用节点',
+      os: 'Ubuntu 22.04 LTS', framework: 'ComfyUI', cuda: '12.4', python: '3.11',
+      size_gb: 34.0, min_vram: 24, ports: ['8188 (ComfyUI)', '8888 (JupyterLab)'],
+      desc: '预装 ComfyUI Manager、FLUX.1-dev、ControlNet、IPAdapter 与短剧分镜工作流模板，开机直连 8188 端口出图。',
+      tags: ['AI绘图', 'ComfyUI', 'FLUX'], official: false, author: 'AI视觉社区', created_at: '2026-11-29'
+    },
+    {
+      id: 'IMGAPP2026112500000000000000103', imgType: '02', category: '应用镜像',
+      name: 'LLaMA-Factory 0.9.2 大模型可视化微调套件',
+      os: 'Ubuntu 22.04 LTS', framework: 'LLaMA-Factory', cuda: '12.4', python: '3.11',
+      size_gb: 19.4, min_vram: 24, ports: ['7860 (WebUI)', '6006 (TensorBoard)', '8888 (JupyterLab)'],
+      desc: '内置 DeepSpeed、LoRA/QLoRA、DPO 与 WebUI，支持 Qwen2.5 / Llama3 / GLM-4 零代码微调与导出。',
+      tags: ['大模型微调', 'LoRA', 'DeepSpeed'], official: false, author: '开源微调社区', created_at: '2026-11-25'
+    },
+    {
+      id: 'IMGAPP2026112100000000000000104', imgType: '02', category: '应用镜像',
+      name: 'Qwen2.5 + Ollama + Dify 私有智能体底座',
+      os: 'Ubuntu 22.04 LTS', framework: 'Ollama', cuda: '12.4', python: '3.11',
+      size_gb: 22.1, min_vram: 24, ports: ['11434 (Ollama)', '8080 (WebUI)'],
+      desc: '一键拉起本地 Ollama 模型推理与知识库检索环境，开箱对接智能体应用。',
+      tags: ['智能体', 'Ollama', 'Qwen2.5'], official: false, author: '智算官方应用市场', created_at: '2026-11-21'
+    },
+    {
+      id: 'IMGCUST202612020000000000000901', imgType: '03', category: '我的镜像',
+      name: '我的微调快照 · Qwen2.5-14B-LoRA-v1',
+      os: 'Ubuntu 22.04 LTS', framework: 'PyTorch 2.4.1', cuda: '12.4', python: '3.11',
+      size_gb: 21.8, min_vram: 24, ports: ['8888 (JupyterLab)', '7860 (Gradio)'],
+      desc: '由实例 ins-20261128-9f1a 保存的私有环境镜像，包含自定义数据集预处理脚本与 LoRA 依赖。',
+      tags: ['私有镜像', 'LoRA', '自定义'], official: false, owner_id: 'u_1001', source_instance: 'ins-20261128-9f1a', docker_uri: 'registry.aiyunchuang.internal/u1001/qwen25-lora:v1', created_at: '2026-12-02 19:22'
+    }
+  ];
+
+  /* 用户钱包与代金券 */
+  S.wallets = [
+    { user_id: 'u_1001', balance: 2500.00, frozen: 0.00, total_recharged: 3600.00, total_spent: 1100.00, updated_at: '2026-12-06 16:30' },
+    { user_id: 'u_1002', balance: 99800.00, frozen: 0.00, total_recharged: 100000.00, total_spent: 200.00, updated_at: '2026-12-06 10:00' }
+  ];
+
+  S.vouchers = [
+    { id: 'vc_01', user_id: 'u_1001', name: '新用户算力满减券', amount: 50, min_spend: 100, scope: '全计费方式通用', expire_at: '2027-01-31', status: '可用' },
+    { id: 'vc_02', user_id: 'u_1001', name: '包周/包月专属立减券', amount: 150, min_spend: 500, scope: '仅限包周/包月', expire_at: '2027-02-28', status: '可用' },
+    { id: 'vc_03', user_id: 'u_1001', name: '首充赠送算力体验金', amount: 20, min_spend: 20, scope: '按量/包日可用', expire_at: '2026-12-31', status: '已使用' }
+  ];
+
+  S.walletTransactions = [
+    { id: 'wt_01', user_id: 'u_1001', type: '充值', title: '微信支付在线充值', amount: 2000.00, balance_after: 2500.00, ref_no: 'RCH20261205142001', channel: '微信支付', created_at: '2026-12-05 14:20:11' },
+    { id: 'wt_02', user_id: 'u_1001', type: '消费', title: '创建实例 · RTX PRO 6000 × 1（包月）', amount: -4180.00, balance_after: 500.00, ref_no: 'AYC202611190001', channel: '余额扣款', created_at: '2026-11-19 10:31:05' },
+    { id: 'wt_03', user_id: 'u_1001', type: '充值', title: '支付宝在线充值', amount: 4680.00, balance_after: 4680.00, ref_no: 'RCH20261119101500', channel: '支付宝', created_at: '2026-11-19 10:15:42' }
+  ];
+
+  S.invoices = [
+    { id: 'inv_01', user_id: 'u_1001', title: '个人 / 张启明', type: '增值税电子普通发票', amount: 2000.00, status: '已开具', created_at: '2026-12-05 15:02' }
+  ];
+
+  /* 容器实例（完整可启停、无卡开机、更换镜像、保存镜像、扩容、续费、释放） */
+  S.gpuInstances = [
+    {
+      id: 'ins-20261206-4090a', user_id: 'u_1001', name: 'rtx4090-comfyui-dev',
+      product_id: 'g_4090_hz', gpu_name: 'NVIDIA RTX 4090', vram_gb: 24, gpu_count: 1,
+      cpu_cores: 16, ram_gb: 64, disk_sys: 30, disk_data: 100, shared_mount: true,
+      region: '华东一区 · 杭州', node_id: 'hz-a1-node08',
+      image_id: 'IMGAPP2026112900000000000000102', image_name: 'ComfyUI 完整版 + FLUX.1-dev + 常用节点', image_type: '02', cuda: '12.4',
+      billing_mode: 'hourly', billing_label: '按量计费', duration_qty: 1, unit_price: 2.18, disk_hour_price: 0.08,
+      spent_amount: 14.82, auto_shutdown: '6 小时后自动关机', auto_renew: false,
+      status: '运行中', no_gpu_mode: false,
+      ssh_host: 'connect.hz1.aiyunchuang.gpu', ssh_port: 38421, ssh_user: 'root', ssh_pwd: 'Ayc#9k2M8xPq',
+      jupyter_url: 'https://ins-4090a.jupyter.aiyunchuang.gpu/?token=a8f29c10e7b4',
+      ports: [
+        { port: 8888, name: 'JupyterLab', url: 'https://ins-4090a-8888.app.aiyunchuang.gpu' },
+        { port: 8188, name: 'ComfyUI WebUI', url: 'https://ins-4090a-8188.app.aiyunchuang.gpu' },
+        { port: 6006, name: 'TensorBoard', url: 'https://ins-4090a-6006.app.aiyunchuang.gpu' }
+      ],
+      metrics: { gpu_util: 68, vram_used: 16.4, temp: 62, power: 285, cpu_util: 34, ram_used: 24.8, disk_used: 42.6 },
+      created_at: '2026-12-06 10:15:20', expire_at: '按量随用随停'
+    },
+    {
+      id: 'ins-20261119-6000m', user_id: 'u_1001', name: 'pro6000-llm-infer',
+      product_id: 'g_pro6000_hz', gpu_name: 'NVIDIA RTX PRO 6000', vram_gb: 96, gpu_count: 1,
+      cpu_cores: 20, ram_gb: 96, disk_sys: 30, disk_data: 300, shared_mount: true,
+      region: '华东一区 · 杭州', node_id: 'hz-a2-node03',
+      image_id: 'IMGODFT2026112600000000000000019', image_name: 'PyTorch 2.4.1 / CUDA 12.4 / Python 3.11', image_type: '01', cuda: '12.4',
+      billing_mode: 'monthly', billing_label: '包月', duration_qty: 1, unit_price: 4180, disk_hour_price: 0,
+      spent_amount: 4180.00, auto_shutdown: '包期不自动关机', auto_renew: true,
+      status: '已关机', no_gpu_mode: false,
+      ssh_host: 'connect.hz2.aiyunchuang.gpu', ssh_port: 41092, ssh_user: 'root', ssh_pwd: 'P6k!4vN7wRz2',
+      jupyter_url: 'https://ins-6000m.jupyter.aiyunchuang.gpu/?token=d4c18e92f01a',
+      ports: [
+        { port: 8888, name: 'JupyterLab', url: 'https://ins-6000m-8888.app.aiyunchuang.gpu' },
+        { port: 8000, name: 'vLLM OpenAI API', url: 'https://ins-6000m-8000.app.aiyunchuang.gpu' }
+      ],
+      metrics: { gpu_util: 0, vram_used: 0, temp: 31, power: 22, cpu_util: 0, ram_used: 0, disk_used: 118.4 },
+      created_at: '2026-11-19 10:31:10', expire_at: '2026-12-19 10:31'
+    }
+  ];
+
+  /* 10 integration_apps */
   S.integrationApps = [
     { id: 'app_model', app_code: 'MODEL-SVC', app_name: 'AI 大模型服务系统', category: 'AI大模型', owner: '模型服务团队', tech_contact: '王工 / wang@example.com', domain: 'model.example.com', base_url: 'https://api.model.example.com', api_version: 'v1', auth_type: 'OAuth 2.0 客户端凭证', sso_issuer: 'https://auth.example.com', sso_client: 'aiyc-model', sso_callback: 'https://www.example.com/api/v1/sso/callback/model', webhook: 'https://www.example.com/api/v1/webhooks/model', secret_ref: 'KMS://aiyc/prod/model-svc', id_rule: '门户 user.id → external_user_id', health_url: '/healthz', health_status: 'healthy', enabled: true, version: '1.2.0', maintain_until: '2027-06-30', mode: 'REST API + OIDC' },
-    { id: 'app_gpu', app_code: 'GPU-RENT', app_name: 'GPU 算力租赁系统', category: 'AI算力', owner: '算力运营团队', tech_contact: '刘工 / liu@example.com', domain: 'gpu.example.com', base_url: 'https://api.gpu.example.com', api_version: 'v1', auth_type: 'OAuth 2.0 + 请求签名', sso_issuer: 'https://auth.example.com', sso_client: 'aiyc-gpu', sso_callback: 'https://www.example.com/api/v1/sso/callback/gpu', webhook: 'https://www.example.com/api/v1/webhooks/gpu', secret_ref: 'KMS://aiyc/prod/gpu-rent', id_rule: '门户 user.id → gpu_user_id', health_url: '/api/health', health_status: 'healthy', enabled: true, version: '2.0.1', maintain_until: '2027-12-31', mode: 'REST API + SSO' },
+    { id: 'app_gpu', app_code: 'GPU-RENT', app_name: 'GPU 容器算力调度引擎', category: 'AI算力', owner: '算力运营团队', tech_contact: '刘工 / liu@example.com', domain: 'gpu.example.com', base_url: 'https://api.gpu.example.com', api_version: 'v2', auth_type: 'OAuth 2.0 + 请求签名', sso_issuer: 'https://auth.example.com', sso_client: 'aiyc-gpu', sso_callback: 'https://www.example.com/api/v1/sso/callback/gpu', webhook: 'https://www.example.com/api/v1/webhooks/gpu', secret_ref: 'KMS://aiyc/prod/gpu-rent', id_rule: '门户 user.id → gpu_user_id', health_url: '/api/health', health_status: 'healthy', enabled: true, version: '2.4.0', maintain_until: '2027-12-31', mode: 'REST API + 容器调度' },
     { id: 'app_agent', app_code: 'AGENT-PRJ', app_name: '智能体项目业务系统', category: 'AI智能体开发', owner: '项目交付团队', tech_contact: '陈工 / chen@example.com', domain: 'agent.example.com', base_url: '', api_version: '—', auth_type: '独立账户', sso_issuer: '', sso_client: '', sso_callback: '', webhook: '', secret_ref: '不保存', id_rule: '暂未建立映射', health_url: '', health_status: 'degraded', enabled: true, version: '—', maintain_until: '待评估', mode: '安全网页跳转' },
     { id: 'app_drama', app_code: 'DRAMA-SVC', app_name: 'AI短剧业务系统', category: 'AI短剧', owner: '内容制作团队', tech_contact: '周工 / zhou@example.com', domain: 'drama.example.com', base_url: 'https://api.drama.example.com', api_version: 'v1', auth_type: 'OAuth 2.0 客户端凭证', sso_issuer: 'https://auth.example.com', sso_client: 'aiyc-drama', sso_callback: 'https://www.example.com/api/v1/sso/callback/drama', webhook: 'https://www.example.com/api/v1/webhooks/drama', secret_ref: 'KMS://aiyc/prod/drama-svc', id_rule: '门户 user.id → drama_user_id', health_url: '/health', health_status: 'healthy', enabled: true, version: '0.9.3', maintain_until: '2027-03-31', mode: 'REST API + Webhook' },
-    { id: 'app_pay', app_code: 'PAY-GW', app_name: '支付网关（预留）', category: '基础能力', owner: '平台研发', tech_contact: '待指定', domain: 'pay.example.com', base_url: 'https://api.pay.example.com', api_version: 'v1', auth_type: 'OAuth 2.0 + 签名', sso_issuer: '', sso_client: '', sso_callback: '', webhook: 'https://www.example.com/api/v1/webhooks/pay', secret_ref: 'KMS://aiyc/prod/pay-gw', id_rule: '订单号幂等键', health_url: '/healthz', health_status: 'down', enabled: false, version: '0.1.0', maintain_until: '待评估', mode: 'REST API + Webhook' }
+    { id: 'app_pay', app_code: 'PAY-GW', app_name: '统一支付网关（微信/支付宝）', category: '基础能力', owner: '平台研发', tech_contact: '张工 / zhang@example.com', domain: 'pay.example.com', base_url: 'https://api.pay.example.com', api_version: 'v1', auth_type: 'OAuth 2.0 + 签名', sso_issuer: '', sso_client: '', sso_callback: '', webhook: 'https://www.example.com/api/v1/webhooks/pay', secret_ref: 'KMS://aiyc/prod/pay-gw', id_rule: '订单号幂等键', health_url: '/healthz', health_status: 'healthy', enabled: true, version: '1.1.0', maintain_until: '2027-12-31', mode: 'REST API + Webhook' }
   ];
 
-  /* 11 integration_credentials —— 仅保存引用，不保存明文 */
+  /* 11 integration_credentials */
   S.integrationCredentials = [
     { id: 'cr_01', app_id: 'app_model', type: 'client_secret', ref: 'KMS://aiyc/prod/model-svc#client_secret', scope: 'model:read model:invoke', rotated_at: '2026-10-15', status: '有效' },
-    { id: 'cr_02', app_id: 'app_gpu', type: 'client_secret + 签名密钥', ref: 'KMS://aiyc/prod/gpu-rent#bundle', scope: 'gpu:order gpu:query', rotated_at: '2026-11-02', status: '有效' },
+    { id: 'cr_02', app_id: 'app_gpu', type: 'client_secret + 签名密钥', ref: 'KMS://aiyc/prod/gpu-rent#bundle', scope: 'gpu:instance gpu:image gpu:billing', rotated_at: '2026-11-02', status: '有效' },
     { id: 'cr_03', app_id: 'app_drama', type: 'client_secret', ref: 'KMS://aiyc/prod/drama-svc#client_secret', scope: 'drama:project drama:callback', rotated_at: '2026-09-28', status: '即将轮换' },
-    { id: 'cr_04', app_id: 'app_pay', type: 'API Key', ref: 'KMS://aiyc/prod/pay-gw#api_key', scope: 'payment:create payment:refund', rotated_at: '—', status: '未启用' }
+    { id: 'cr_04', app_id: 'app_pay', type: '商户证书 + API Key', ref: 'KMS://aiyc/prod/pay-gw#api_key', scope: 'payment:recharge payment:refund', rotated_at: '2026-11-20', status: '有效' }
   ];
 
-  /* 12 external_id_map —— 方案 4.6 示例 */
+  /* 12 external_id_map */
   S.externalIdMap = [
-    { id: 'map_01', user_id: 'u_1001', user_name: '张启明', app_id: 'app_gpu', app_name: 'GPU 算力租赁系统', external_id: 'gpu_user_001', status: '已映射', created_at: '2026-08-14' },
+    { id: 'map_01', user_id: 'u_1001', user_name: '张启明', app_id: 'app_gpu', app_name: 'GPU 容器算力调度引擎', external_id: 'gpu_user_001', status: '已映射', created_at: '2026-08-14' },
     { id: 'map_02', user_id: 'u_1001', user_name: '张启明', app_id: 'app_agent', app_name: '智能体项目业务系统', external_id: 'agent_user_009', status: '已映射', created_at: '2026-08-22' },
     { id: 'map_03', user_id: 'u_1001', user_name: '张启明', app_id: 'app_drama', app_name: 'AI短剧业务系统', external_id: 'drama_user_005', status: '已映射', created_at: '2026-09-05' },
     { id: 'map_04', user_id: 'u_1003', user_name: '李薇', app_id: 'app_model', app_name: 'AI 大模型服务系统', external_id: 'model_user_102', status: '已映射', created_at: '2026-08-25' },
-    { id: 'map_05', user_id: 'u_1004', user_name: '陈昊', app_id: 'app_gpu', app_name: 'GPU 算力租赁系统', external_id: 'gpu_user_088', status: '已映射', created_at: '2026-09-10' }
+    { id: 'map_05', user_id: 'u_1004', user_name: '陈昊', app_id: 'app_gpu', app_name: 'GPU 容器算力调度引擎', external_id: 'gpu_user_088', status: '已映射', created_at: '2026-09-10' }
   ];
 
   /* 13 sso_clients */
@@ -133,87 +329,71 @@
 
   /* 14 orders / 15 order_items / 16 payment_transactions */
   S.orders = [
-    { id: 'o_01', order_no: 'AYC202611190001', user_id: 'u_1001', user_name: '张启明', tenant_id: null, item: 'GPU 按需算力租赁 · RTX PRO 6000 × 1', category: 'AI算力', total_amount: 4280, status: '已确认', payment_status: '已支付', created_at: '2026-11-19 10:24', source: '门户申请' },
-    { id: 'o_02', order_no: 'AYC202611180007', user_id: 'u_1001', user_name: '张启明', tenant_id: null, item: '通用对话大模型 API · 资源包', category: 'AI大模型', total_amount: 599, status: '已完成', payment_status: '已支付', created_at: '2026-11-18 15:02', source: '门户下单' },
-    { id: 'o_03', order_no: 'AYC202611120014', user_id: 'u_1003', user_name: '李薇', tenant_id: 't_2001', item: '企业知识助手定制开发 · 一期', category: 'AI智能体开发', total_amount: 86000, status: '进行中', payment_status: '部分支付', created_at: '2026-11-12 09:41', source: '商务合同' },
-    { id: 'o_04', order_no: 'AYC202611080003', user_id: 'u_1004', user_name: '陈昊', tenant_id: 't_2002', item: 'AI短剧标准制作套餐 · 6 集', category: 'AI短剧', total_amount: 76800, status: '进行中', payment_status: '已支付', created_at: '2026-11-08 14:18', source: '商务合同' },
-    { id: 'o_05', order_no: 'AYC202611050009', user_id: 'u_1001', user_name: '张启明', tenant_id: null, item: 'GPU 按需算力租赁 · L40S × 1', category: 'AI算力', total_amount: 3380, status: '待审核', payment_status: '待支付', created_at: '2026-11-05 17:36', source: '门户申请' },
-    { id: 'o_06', order_no: 'AYC202610290012', user_id: 'u_1005', user_name: '王芳', tenant_id: null, item: '多模态视觉理解服务 · 调用包', category: 'AI大模型', total_amount: 1290, status: '已完成', payment_status: '已支付', created_at: '2026-10-29 11:20', source: '门户下单' },
-    { id: 'o_07', order_no: 'AYC202610220005', user_id: 'u_1001', user_name: '张启明', tenant_id: null, item: '企业智能体方案咨询', category: 'AI智能体开发', total_amount: 0, status: '待报价', payment_status: '无需支付', created_at: '2026-10-22 08:55', source: '商务咨询' },
-    { id: 'o_08', order_no: 'AYC202610110018', user_id: 'u_1006', user_name: '赵磊', tenant_id: 't_2003', item: '专属算力资源池 · 季度', category: 'AI算力', total_amount: 128000, status: '已取消', payment_status: '已退款', created_at: '2026-10-11 16:03', source: '商务合同' }
+    { id: 'o_01', order_no: 'AYC202612060001', user_id: 'u_1001', user_name: '张启明', tenant_id: null, item: 'NVIDIA RTX 4090 × 1 · 按量计费 · ComfyUI 镜像', category: 'AI算力', billing_mode: '按量计费', total_amount: 14.82, status: '进行中', payment_status: '已支付', created_at: '2026-12-06 10:15', source: '自助控制台' },
+    { id: 'o_02', order_no: 'AYC202611190001', user_id: 'u_1001', user_name: '张启明', tenant_id: null, item: 'NVIDIA RTX PRO 6000 × 1 · 包月（1个月）', category: 'AI算力', billing_mode: '包月', total_amount: 4180, status: '已确认', payment_status: '已支付', created_at: '2026-11-19 10:31', source: '自助控制台' },
+    { id: 'o_03', order_no: 'AYC202611180007', user_id: 'u_1001', user_name: '张启明', tenant_id: null, item: '通用对话大模型 API · 资源包', category: 'AI大模型', billing_mode: '资源包', total_amount: 599, status: '已完成', payment_status: '已支付', created_at: '2026-11-18 15:02', source: '门户下单' },
+    { id: 'o_04', order_no: 'AYC202611120014', user_id: 'u_1003', user_name: '李薇', tenant_id: 't_2001', item: '企业知识助手定制开发 · 一期', category: 'AI智能体开发', billing_mode: '项目制', total_amount: 86000, status: '进行中', payment_status: '部分支付', created_at: '2026-11-12 09:41', source: '商务合同' },
+    { id: 'o_05', order_no: 'AYC202611080003', user_id: 'u_1004', user_name: '陈昊', tenant_id: 't_2002', item: 'AI短剧标准制作套餐 · 6 集', category: 'AI短剧', billing_mode: '固定套餐', total_amount: 76800, status: '进行中', payment_status: '已支付', created_at: '2026-11-08 14:18', source: '商务合同' },
+    { id: 'o_06', order_no: 'AYC202610290012', user_id: 'u_1005', user_name: '王芳', tenant_id: null, item: '多模态视觉理解服务 · 调用包', category: 'AI大模型', billing_mode: '资源包', total_amount: 1290, status: '已完成', payment_status: '已支付', created_at: '2026-10-29 11:20', source: '门户下单' },
+    { id: 'o_07', order_no: 'AYC202610220005', user_id: 'u_1001', user_name: '张启明', tenant_id: null, item: '企业智能体方案咨询', category: 'AI智能体开发', billing_mode: '询价', total_amount: 0, status: '待报价', payment_status: '无需支付', created_at: '2026-10-22 08:55', source: '商务咨询' }
   ];
   S.orderItems = [
-    { id: 'oi_01', order_id: 'o_01', service_id: 's_05', name: 'GPU 按需算力租赁 · RTX PRO 6000', qty: 1, unit_price: 4280 },
-    { id: 'oi_02', order_id: 'o_02', service_id: 's_01', name: '通用对话大模型 API · 资源包', qty: 1, unit_price: 599 }
+    { id: 'oi_01', order_id: 'o_02', service_id: 's_05', name: 'GPU 自助容器算力 · RTX PRO 6000', qty: 1, unit_price: 4180 },
+    { id: 'oi_02', order_id: 'o_03', service_id: 's_01', name: '通用对话大模型 API · 资源包', qty: 1, unit_price: 599 }
   ];
   S.paymentTransactions = [
-    { id: 'p_01', order_no: 'AYC202611190001', channel: '在线支付（示例）', amount: 4280, status: '成功', idempotency_key: 'idem_202611190001', created_at: '2026-11-19 10:31' },
-    { id: 'p_02', order_no: 'AYC202611180007', channel: '在线支付（示例）', amount: 599, status: '成功', idempotency_key: 'idem_202611180007', created_at: '2026-11-18 15:06' },
-    { id: 'p_03', order_no: 'AYC202611120014', channel: '对公转账', amount: 43000, status: '成功', idempotency_key: 'idem_202611120014', created_at: '2026-11-13 10:12' },
-    { id: 'p_04', order_no: 'AYC202610110018', channel: '对公转账', amount: -128000, status: '已退款', idempotency_key: 'refund_202610110018', created_at: '2026-10-30 09:22' }
+    { id: 'p_01', order_no: 'RCH20261205142001', channel: '微信支付', amount: 2000, status: '成功', idempotency_key: 'idem_202612051420', created_at: '2026-12-05 14:20' },
+    { id: 'p_02', order_no: 'AYC202611190001', channel: '账户余额', amount: 4180, status: '成功', idempotency_key: 'idem_202611190001', created_at: '2026-11-19 10:31' },
+    { id: 'p_03', order_no: 'AYC202611180007', channel: '支付宝', amount: 599, status: '成功', idempotency_key: 'idem_202611180007', created_at: '2026-11-18 15:06' },
+    { id: 'p_04', order_no: 'AYC202611120014', channel: '对公转账', amount: 43000, status: '成功', idempotency_key: 'idem_202611120014', created_at: '2026-11-13 10:12' }
   ];
 
   /* 18 leads */
   S.leads = [
     { id: 'l_01', company: '华筑数字科技有限公司', contact: '李薇', phone: '137****4412', type: 'AI智能体开发', demand: '希望建设企业内部知识助手，并对接现有项目管理系统。', budget: '10—30 万', status: '跟进中', owner: '商务 A', created_at: '2026-11-18' },
     { id: 'l_02', company: '星途文化传媒有限公司', contact: '陈昊', phone: '186****9033', type: 'AI短剧', demand: '计划制作 12 集品牌短剧，需要报价与交付周期。', budget: '5—15 万', status: '已转化', owner: '商务 B', created_at: '2026-11-15' },
-    { id: 'l_03', company: '蓝海智算研究院', contact: '赵磊', phone: '188****2250', type: 'AI算力', demand: '需要 4 卡 H100 连续租用 3 个月，询问网络与运维保障。', budget: '30 万以上', status: '待联系', owner: '商务 A', created_at: '2026-11-14' },
+    { id: 'l_03', company: '蓝海智算研究院', contact: '赵磊', phone: '188****2250', type: 'AI算力', demand: '需要 8 卡 H200 专属集群包季租用，询问 IB 网络与运维保障。', budget: '30 万以上', status: '待联系', owner: '商务 A', created_at: '2026-11-14' },
     { id: 'l_04', company: '个人开发者', contact: '王芳', phone: '135****7781', type: 'AI大模型', demand: '咨询模型 API 计费方式与免费额度。', budget: '1 万以下', status: '已关闭', owner: '商务 B', created_at: '2026-11-10' },
-    { id: 'l_05', company: '某工程设计院', contact: '孙先生', phone: '133****5512', type: 'AI智能体开发', demand: '图纸审查辅助智能体，需私有化部署。', budget: '待评估', status: '待联系', owner: '未分配', created_at: '2026-11-09' },
-    { id: 'l_06', company: '某职业技术学院', contact: '周老师', phone: '139****8840', type: 'AI算力', demand: 'AI 实训平台建设咨询，含算力资源与课程资源。', budget: '10—30 万', status: '跟进中', owner: '商务 A', created_at: '2026-11-06' }
+    { id: 'l_05', company: '某工程设计院', contact: '孙先生', phone: '133****5512', type: 'AI智能体开发', demand: '图纸审查辅助智能体，需私有化部署。', budget: '待评估', status: '待联系', owner: '未分配', created_at: '2026-11-09' }
   ];
 
   /* 19 audit_logs */
   S.auditLogs = [
-    { id: 'a_01', time: '2026-11-19 22:41:08', actor: '平台管理员', module: '外部接入管理', action: '停用外部系统', target: 'PAY-GW', ip: '10.20.3.11', result: '成功' },
-    { id: 'a_02', time: '2026-11-19 21:08:22', actor: '张启明', module: '用户认证', action: '登录成功', target: 'u_1001', ip: '116.22.**.**', result: '成功' },
-    { id: 'a_03', time: '2026-11-19 18:32:44', actor: '运营编辑', module: '内容管理', action: '更新首页 Banner', target: 'banner_hero', ip: '10.20.3.18', result: '成功' },
-    { id: 'a_04', time: '2026-11-19 16:05:19', actor: '运营管理员', module: '产品/服务管理', action: '服务下架', target: 's_13 语音合成与识别服务', ip: '10.20.3.15', result: '成功' },
-    { id: 'a_05', time: '2026-11-19 14:47:03', actor: '系统', module: 'Webhook', action: '接收 GPU 订单状态回调', target: 'EVT-20261119001', ip: 'api.gpu.example.com', result: '成功' },
-    { id: 'a_06', time: '2026-11-19 11:12:37', actor: '运营管理员', module: '订单管理', action: '审核通过租赁申请', target: 'AYC202611190001', ip: '10.20.3.15', result: '成功' },
-    { id: 'a_07', time: '2026-11-19 09:58:51', actor: '未知', module: '用户认证', action: '连续登录失败 ×5', target: 'username=test', ip: '45.13.**.**', result: '已拦截' },
-    { id: 'a_08', time: '2026-11-18 20:14:09', actor: '平台管理员', module: '密钥管理', action: '轮换凭证引用', target: 'KMS://aiyc/prod/gpu-rent', ip: '10.20.3.11', result: '成功' },
-    { id: 'a_09', time: '2026-11-18 15:02:10', actor: '张启明', module: '订单', action: '创建订单', target: 'AYC202611180007', ip: '116.22.**.**', result: '成功' },
-    { id: 'a_10', time: '2026-11-18 10:36:28', actor: '运营管理员', module: '客户管理', action: '分配商机跟进人', target: 'l_06', ip: '10.20.3.15', result: '成功' }
+    { id: 'a_01', time: '2026-12-06 10:15:20', actor: '张启明', module: '容器实例', action: '创建并启动 GPU 实例', target: 'ins-20261206-4090a', ip: '116.22.**.**', result: '成功' },
+    { id: 'a_02', time: '2026-12-05 14:20:11', actor: '张启明', module: '费用钱包', action: '微信支付充值 ¥2,000', target: 'RCH20261205142001', ip: '116.22.**.**', result: '成功' },
+    { id: 'a_03', time: '2026-12-02 19:22:05', actor: '张启明', module: '镜像中心', action: '从实例保存自定义镜像', target: 'IMGCUST202612020000000000000901', ip: '116.22.**.**', result: '成功' },
+    { id: 'a_04', time: '2026-11-19 10:31:10', actor: '张启明', module: '容器实例', action: '创建包月实例 RTX PRO 6000', target: 'ins-20261119-6000m', ip: '116.22.**.**', result: '成功' },
+    { id: 'a_05', time: '2026-11-19 09:58:51', actor: '未知', module: '用户认证', action: '连续登录失败 ×5', target: 'username=test', ip: '45.13.**.**', result: '已拦截' }
   ];
 
   /* 20 webhook_events */
   S.webhookEvents = [
-    { id: 'EVT-20261119001', app_id: 'app_gpu', event: 'gpu.order.allocated', order_no: 'AYC202611190001', payload: '{"instance":"gpu-ins-8821","status":"allocated"}', signature: '已验证', retry: 0, status: '已处理', time: '2026-11-19 14:47:03' },
-    { id: 'EVT-20261119002', app_id: 'app_drama', event: 'drama.project.updated', order_no: 'AYC202611080003', payload: '{"stage":"分镜确认","progress":45}', signature: '已验证', retry: 0, status: '已处理', time: '2026-11-19 11:22:40' },
-    { id: 'EVT-20261118003', app_id: 'app_model', event: 'model.quota.warning', order_no: 'AYC202611180007', payload: '{"usage_pct":82}', signature: '已验证', retry: 0, status: '已处理', time: '2026-11-18 19:06:12' },
-    { id: 'EVT-20261118004', app_id: 'app_gpu', event: 'gpu.order.rejected', order_no: 'AYC202611050009', payload: '{"reason":"库存待补充"}', signature: '已验证', retry: 1, status: '已处理', time: '2026-11-18 09:15:33' },
-    { id: 'EVT-20261117005', app_id: 'app_drama', event: 'drama.project.delivered', order_no: '—', payload: '{"episodes":6}', signature: '签名不匹配', retry: 3, status: '已丢弃', time: '2026-11-17 16:41:02' },
-    { id: 'EVT-20261116006', app_id: 'app_model', event: 'model.usage.daily', order_no: '—', payload: '{"calls":18240}', signature: '已验证', retry: 0, status: '已处理', time: '2026-11-16 02:00:18' },
-    { id: 'EVT-20261115007', app_id: 'app_gpu', event: 'gpu.resource.released', order_no: 'AYC202610110018', payload: '{"instance":"gpu-ins-7710"}', signature: '已验证', retry: 0, status: '待重试', time: '2026-11-15 23:12:09' }
+    { id: 'EVT-20261206001', app_id: 'app_gpu', event: 'gpu.instance.started', order_no: 'AYC202612060001', payload: '{"instance":"ins-20261206-4090a","status":"running"}', signature: '已验证', retry: 0, status: '已处理', time: '2026-12-06 10:15:24' },
+    { id: 'EVT-20261205002', app_id: 'app_pay', event: 'payment.recharge.succeeded', order_no: 'RCH20261205142001', payload: '{"amount":2000,"channel":"wechat"}', signature: '已验证', retry: 0, status: '已处理', time: '2026-12-05 14:20:13' },
+    { id: 'EVT-20261119001', app_id: 'app_gpu', event: 'gpu.order.allocated', order_no: 'AYC202611190001', payload: '{"instance":"ins-20261119-6000m","status":"allocated"}', signature: '已验证', retry: 0, status: '已处理', time: '2026-11-19 10:31:15' }
   ];
 
-  /* API 请求日志（方案 4.4 X-Request-ID / 限流） */
+  /* API 请求日志 */
   S.apiLogs = [
-    { id: 'req_a8f21c', time: '2026-11-19 22:41:02', method: 'GET', path: '/api/v1/services', app: 'PORTAL', status: 200, latency: '42ms', ip: '116.22.**.**' },
-    { id: 'req_b19d04', time: '2026-11-19 22:40:51', method: 'POST', path: '/api/v1/orders', app: 'PORTAL', status: 201, latency: '128ms', ip: '116.22.**.**' },
-    { id: 'req_c72e10', time: '2026-11-19 22:40:33', method: 'GET', path: '/api/v1/models', app: 'MODEL-SVC', status: 200, latency: '86ms', ip: '10.20.3.2' },
-    { id: 'req_d04a99', time: '2026-11-19 22:39:18', method: 'POST', path: '/api/v1/webhooks/gpu', app: 'GPU-RENT', status: 200, latency: '31ms', ip: '10.20.3.7' },
-    { id: 'req_e55b31', time: '2026-11-19 22:38:47', method: 'GET', path: '/api/v1/sso/authorize', app: 'PORTAL', status: 302, latency: '18ms', ip: '116.22.**.**' },
-    { id: 'req_f31c77', time: '2026-11-19 22:37:02', method: 'POST', path: '/api/v1/leads', app: 'PORTAL', status: 429, latency: '3ms', ip: '203.11.**.**' },
-    { id: 'req_08ab42', time: '2026-11-19 22:36:29', method: 'GET', path: '/api/v1/user/services', app: 'PORTAL', status: 401, latency: '5ms', ip: '45.13.**.**' },
-    { id: 'req_19cd65', time: '2026-11-19 22:35:11', method: 'GET', path: '/api/v1/integrations', app: 'ADMIN', status: 200, latency: '24ms', ip: '10.20.3.11' }
+    { id: 'req_a8f21c', time: '2026-12-06 16:41:02', method: 'GET', path: '/api/v2/gpu/nodes', app: 'GPU-RENT', status: 200, latency: '28ms', ip: '116.22.**.**' },
+    { id: 'req_b19d04', time: '2026-12-06 10:15:20', method: 'POST', path: '/api/v2/gpu/instances', app: 'GPU-RENT', status: 201, latency: '142ms', ip: '116.22.**.**' },
+    { id: 'req_c72e10', time: '2026-12-05 14:20:11', method: 'POST', path: '/api/v1/wallet/recharge', app: 'PAY-GW', status: 200, latency: '86ms', ip: '116.22.**.**' },
+    { id: 'req_d04a99', time: '2026-12-02 19:22:05', method: 'POST', path: '/api/v2/gpu/images/snapshot', app: 'GPU-RENT', status: 201, latency: '310ms', ip: '116.22.**.**' }
   ];
 
   /* 用户消息 */
   S.messages = [
-    { id: 'msg_01', user_id: 'u_1001', title: 'GPU 租赁申请已通过审核', body: '您提交的 RTX PRO 6000 租赁申请已确认，可通过单点登录进入算力管理系统查看实例。', type: '订单', time: '2026-11-19 11:12', read: false },
-    { id: 'msg_02', user_id: 'u_1001', title: '模型服务资源包已生效', body: '通用对话大模型 API 资源包已到账，可在「我的大模型服务」查看访问入口。', type: '服务', time: '2026-11-18 15:10', read: false },
-    { id: 'msg_03', user_id: 'u_1001', title: '服务即将到期提醒', body: '您的 L40S 算力租期将于 2026-12-05 到期，如需续租请提前提交申请。', type: '到期', time: '2026-11-17 09:00', read: false },
-    { id: 'msg_04', user_id: 'u_1001', title: '商务咨询已受理', body: '企业智能体方案咨询需求已分配商务对接人，预计 1 个工作日内联系您。', type: '系统', time: '2026-10-22 09:02', read: true },
-    { id: 'msg_05', user_id: 'u_1001', title: '欢迎使用 智算云创AICloud', body: '您的账户已注册成功，可浏览服务目录并提交业务申请。', type: '系统', time: '2026-08-12 09:25', read: true }
+    { id: 'msg_01', user_id: 'u_1001', title: 'GPU 实例已开机运行', body: '实例 rtx4090-comfyui-dev (NVIDIA RTX 4090 × 1) 已启动完成，可直接打开 JupyterLab、ComfyUI 或 Web Terminal。', type: '服务', time: '2026-12-06 10:15', read: false },
+    { id: 'msg_02', user_id: 'u_1001', title: '账户充值成功到账', body: '您通过微信支付充值 ¥2,000.00 已到账，当前可用余额 ¥2,500.00，可用于按量、包日、包周及包月算力消费。', type: '订单', time: '2026-12-05 14:20', read: false },
+    { id: 'msg_03', user_id: 'u_1001', title: '自定义镜像打包完成', body: '私有镜像「我的微调快照 · Qwen2.5-14B-LoRA-v1」已保存至镜像中心，可一键用于创建新实例。', type: '服务', time: '2026-12-02 19:22', read: true },
+    { id: 'msg_04', user_id: 'u_1001', title: '包月实例到期提醒', body: '您的包月实例 pro6000-llm-infer 将于 2026-12-19 到期，已为您开启自动续费提醒。', type: '到期', time: '2026-12-01 09:00', read: true }
   ];
 
   /* 用户中心：已授权服务 / 项目 */
   S.userServices = [
-    { id: 'us_01', user_id: 'u_1001', service_id: 's_01', name: '通用对话大模型 API', category: 'AI大模型', access_mode: 'API', app_id: 'app_model', status: '生效中', since: '2026-11-18', expire: '2027-11-18', key_ref: 'sk_**** **** 8f2c' },
-    { id: 'us_02', user_id: 'u_1001', service_id: 's_02', name: '多模态视觉理解服务', category: 'AI大模型', access_mode: 'API', app_id: 'app_model', status: '生效中', since: '2026-10-29', expire: '2027-10-29', key_ref: 'sk_**** **** 1a90' },
-    { id: 'us_03', user_id: 'u_1001', service_id: 's_05', name: 'GPU 按需算力租赁', category: 'AI算力', access_mode: 'SSO', app_id: 'app_gpu', status: '生效中', since: '2026-11-19', expire: '2026-12-19', key_ref: '—' },
+    { id: 'us_01', user_id: 'u_1001', service_id: 's_05', name: 'GPU 自助容器算力', category: 'AI算力', access_mode: 'SSO', app_id: 'app_gpu', status: '生效中', since: '2026-11-19', expire: '长期有效', key_ref: '—' },
+    { id: 'us_02', user_id: 'u_1001', service_id: 's_01', name: '通用对话大模型 API', category: 'AI大模型', access_mode: 'API', app_id: 'app_model', status: '生效中', since: '2026-11-18', expire: '2027-11-18', key_ref: 'sk_**** **** 8f2c' },
+    { id: 'us_03', user_id: 'u_1001', service_id: 's_02', name: '多模态视觉理解服务', category: 'AI大模型', access_mode: 'API', app_id: 'app_model', status: '生效中', since: '2026-10-29', expire: '2027-10-29', key_ref: 'sk_**** **** 1a90' },
     { id: 'us_04', user_id: 'u_1001', service_id: 's_11', name: '企业智能体方案咨询', category: 'AI智能体开发', access_mode: 'URL', app_id: 'app_agent', status: '待对接', since: '2026-10-22', expire: '—', key_ref: '—' }
   ];
   S.projects = [
@@ -224,12 +404,9 @@
 
   /* 内容管理 */
   S.contents = [
-    { id: 'ct_01', type: 'Banner', title: '智算云创AICloud · 一个入口连接全部 AI 服务', position: '首页首屏', status: '已发布', updated_at: '2026-11-19 18:32', operator: '运营编辑' },
-    { id: 'ct_02', type: 'Banner', title: 'GPU 算力资源上新 · 支持按小时租用', position: '首页算力区', status: '已发布', updated_at: '2026-11-15 10:20', operator: '运营编辑' },
-    { id: 'ct_03', type: '新闻', title: '智算云创AICloud门户建设方案 V1.0 正式立项', position: '关于我们', status: '已发布', updated_at: '2026-11-12 09:00', operator: '运营编辑' },
-    { id: 'ct_04', type: '案例', title: '某企业知识助手落地实践', position: '智能体开发栏目', status: '已发布', updated_at: '2026-11-08 14:40', operator: '运营编辑' },
-    { id: 'ct_05', type: '案例', title: '品牌短剧 6 集交付案例', position: 'AI短剧栏目', status: '草稿', updated_at: '2026-11-19 20:11', operator: '运营编辑' },
-    { id: 'ct_06', type: '页面', title: '用户协议 / 隐私政策', position: '页脚', status: '待审核', updated_at: '2026-11-17 16:05', operator: '法务（待确认）' }
+    { id: 'ct_01', type: 'Banner', title: '智算云创AICloud · 自助 GPU 算力控制台全面升级', position: '首页首屏', status: '已发布', updated_at: '2026-12-06 10:00', operator: '运营编辑' },
+    { id: 'ct_02', type: 'Banner', title: 'RTX 4090 低至 ¥2.18/时 · 支持按量/包日/包周/包月', position: '算力市场顶部', status: '已发布', updated_at: '2026-12-05 14:20', operator: '运营编辑' },
+    { id: 'ct_03', type: '新闻', title: 'DeepSeek-R1 与 ComfyUI FLUX 一键应用镜像正式上线', position: '镜像中心', status: '已发布', updated_at: '2026-12-01 09:00', operator: '运营编辑' }
   ];
 
   /* 案例 / 合作伙伴 */
@@ -242,30 +419,30 @@
     { id: 'case_06', category: '智能体开发', title: '企业私有化智能体部署', desc: '内网隔离部署、权限分级与运维托管一体化交付。', tag: '私有化', theme: 'grad-green' }
   ];
   S.partners = [
+    { name: '华东智算中心', type: '算力' }, { name: '西北庆阳集群', type: '算力' },
     { name: '模型供应商 A', type: '模型' }, { name: '模型供应商 B', type: '模型' },
-    { name: '华东算力中心', type: '算力' }, { name: 'GPU 资源合作方', type: '算力' },
     { name: '内容制作伙伴', type: '技术' }, { name: '系统集成伙伴', type: '技术' }
   ];
 
-  /* 运营统计（方案 3.4 运营看板） */
+  /* 运营统计 */
   S.stats = {
     kpis: [
       { label: '注册用户', value: '1,248', delta: '+12.6%', up: true, foot: '较上月', icon: 'users' },
-      { label: '本月订单', value: '186', delta: '+8.3%', up: true, foot: '较上月', icon: 'receipt' },
-      { label: '本月成交额', value: '¥ 86.4万', delta: '+15.2%', up: true, foot: '较上月', icon: 'wallet' },
+      { label: '活跃 GPU 实例', value: '312', delta: '+24.8%', up: true, foot: '实时在线', icon: 'cpu' },
+      { label: '本月成交额', value: '¥ 86.4万', delta: '+15.2%', up: true, foot: '含充值与包期', icon: 'wallet' },
       { label: '待跟进商机', value: '23', delta: '-4.1%', up: false, foot: '较上月', icon: 'headset' }
     ],
     trend: [
-      { m: '6月', a: 42, b: 28 }, { m: '7月', a: 55, b: 36 }, { m: '8月', a: 61, b: 41 },
-      { m: '9月', a: 78, b: 52 }, { m: '10月', a: 92, b: 63 }, { m: '11月', a: 118, b: 86 }
+      { m: '7月', a: 55, b: 36 }, { m: '8月', a: 61, b: 41 }, { m: '9月', a: 78, b: 52 },
+      { m: '10月', a: 92, b: 63 }, { m: '11月', a: 118, b: 86 }, { m: '12月', a: 142, b: 108 }
     ],
     distribution: [
-      { name: 'AI算力', pct: 42, color: '#1b5cff' },
-      { name: 'AI大模型', pct: 28, color: '#7c4dff' },
-      { name: 'AI智能体开发', pct: 18, color: '#37b6e9' },
-      { name: 'AI短剧', pct: 12, color: '#e7ecf7' }
+      { name: 'AI算力', pct: 52, color: '#1b5cff' },
+      { name: 'AI大模型', pct: 24, color: '#7c4dff' },
+      { name: 'AI智能体开发', pct: 14, color: '#37b6e9' },
+      { name: 'AI短剧', pct: 10, color: '#e7ecf7' }
     ],
-    visits: { pv: '18,642', uv: '6,318', conv: '3.24%', avg: '2分18秒' }
+    visits: { pv: '24,810', uv: '8,420', conv: '6.84%', avg: '4分12秒' }
   };
 
   window.SEED = S;

@@ -49,7 +49,7 @@
 
   const CORE = [
     { category: 'c_02', name: 'AI算力', href: '#/gpu', mark: 'business-mark-compute.webp', tone: 'blue',
-      desc: '查看 GPU 配置、可租状态与租赁方案。', tags: ['按小时 / 月 / 年', '在线申请', '订单跟踪'] },
+      desc: '自助 GPU 云算力控制台：按量计费 / 包日 / 包周 / 包月，预装主流 AI 镜像，秒级开机启停。', tags: ['按量 / 包日 / 包周 / 包月', '镜像一键部署', '自助启停与终端'] },
     { category: 'c_01', name: 'AI大模型', href: '#/models', mark: 'business-mark-model.webp', tone: 'purple',
       desc: '浏览模型目录、能力、计费和 API 接入方式。', tags: ['模型目录', '能力对比', 'API 接入'] },
     { category: 'c_03', name: 'AI智能体开发', href: '#/agents', mark: 'business-mark-agent.webp', tone: 'rose',
@@ -86,21 +86,21 @@
     button.innerHTML = I(paused ? 'play' : 'pause', 18);
   });
 
-  /* ==================== 首页 ==================== */
+  /* ==================== 首页（保持清晰的四大核心业务顶层层级） ==================== */
   reg('/', function () {
     const s = st();
     const motionPaused = s.ui.heroMotionPaused === true;
 
     const coreNav = '<section class="home-section home-services" id="cores" aria-labelledby="home-services-title"><div class="container">' +
       '<div class="section-head"><h2 class="h2" id="home-services-title" tabindex="-1">四大核心业务</h2>' +
-      '<p class="muted">查看服务目录、计费与申请方式</p></div>' +
+      '<p class="muted">查看各业务服务能力；点击「AI算力」直接进入自助云算力控制台</p></div>' +
       '<div class="home-service-grid">' + CORE.map(function (c) {
         return '<a class="home-service-card home-tone-' + c.tone + '" href="' + c.href + '">' +
           businessMark(c) +
           '<h3>' + esc(c.name) + '</h3>' +
           '<p>' + esc(c.desc) + '</p>' +
           '<ul class="home-service-tags">' + c.tags.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' +
-          '<span class="home-service-link">查看业务' + I('arrowUpRight', 16) + '</span></a>';
+          '<span class="home-service-link">' + (c.category === 'c_02' ? '进入算力控制台' : '查看业务') + I('arrowUpRight', 16) + '</span></a>';
       }).join('') + '</div>' +
       '</div></section>';
 
@@ -113,18 +113,18 @@
       '<span class="hero-cloud hero-cloud--near"></span></div></div>' +
       '<div class="container home-hero-inner"><div class="home-hero-copy">' +
       '<h1 aria-label="智算云创AICloud"><span>智算云创</span><span>AICloud</span></h1><p class="home-hero-tagline">一个入口，连接 AI 能力</p>' +
-      '<p class="home-hero-description">从 GPU 算力与大模型接入，到智能体开发与 AI 短剧制作，为企业项目找到合适的服务。</p>' +
+      '<p class="home-hero-description">从自助 GPU 云算力与大模型接入，到智能体开发与 AI 短剧制作，为个人与企业项目提供一站式 AI 服务。</p>' +
       '<div class="home-hero-actions"><button class="btn btn-primary btn-lg" data-action="scroll-cores">探索四大核心业务' + I('arrowRight', 17) + '</button>' +
-      '<button class="btn btn-outline btn-lg" data-action="consult" data-type="综合咨询">商务咨询' + I('headset', 17) + '</button></div>' +
+      '<a class="btn btn-outline btn-lg" href="#/gpu">' + I('cpu', 17) + '进入 AI算力控制台</a></div>' +
       '</div></div><button type="button" class="hero-motion-toggle" data-action="hero-motion" aria-label="暂停云朵动效" aria-pressed="' + motionPaused + '" title="' +
       (motionPaused ? '播放云朵动效' : '暂停云朵动效') + '">' + I(motionPaused ? 'play' : 'pause', 18) + '</button></section>' +
       coreNav +
       '<section class="home-section home-partners"><div class="container">' + A.sectionHead('', '合作伙伴与技术生态',
-        '模型供应商、算力合作方与技术服务伙伴按统一接入规范纳入平台，各业务系统独立部署、独立升级、独立管理自身业务数据。') +
+        '算力集群、模型供应商与技术服务伙伴按统一接入规范纳入平台，各业务系统独立演进、统一入口服务。') +
         '<div class="partners">' + s.partners.map(function (p) {
           return '<div class="partner-item">' + I(p.type === '算力' ? 'cpu' : p.type === '模型' ? 'cube' : 'layers', 20) + esc(p.name) + '</div>';
         }).join('') + '</div>' +
-        '<div class="cta-band mt32"><div><h2 class="h2">准备好接入 AI 能力了吗？</h2><p>提交需求，由商务团队在一个工作日内与您对接方案与报价。</p></div>' +
+        '<div class="cta-band mt32"><div><h2 class="h2">准备好接入 AI 能力了吗？</h2><p>自助租用 GPU 算力可秒级开机，企业定制或大集群需求可提交商务咨询。</p></div>' +
         '<button class="btn btn-lg" data-action="consult" data-type="综合咨询">提交合作需求' + I('arrowRight', 17) + '</button></div>' +
         '</div></section>';
     return { html: html, title: '首页' };
@@ -141,9 +141,9 @@
       '<p class="muted mt6">统一大模型目录、能力说明、价格 / 计费说明与访问入口 · 模型服务由已有模型系统或第三方大模型 API 平台执行</p></div>' +
       '<button class="btn btn-primary" data-action="consult" data-type="AI大模型">咨询接入' + I('headset', 16) + '</button></div>' +
 
-      '<div class="mt32">' + A.sectionHead('大模型目录', '已接入大模型能力', '下表为门户侧维护的大模型目录信息；实际调用、配额与账单由对应大模型服务系统管理。') +
+      '<div class="mt32">' + A.sectionHead('大模型目录', '已接入大模型能力', '下表为平台当前提供的大模型能力目录；如需企业私有化接入或大额资源包，可随时提交咨询。') +
       '<div class="panel"><div class="panel-body flush">' +
-      A.toolbar({ placeholder: '搜索模型名称或能力…', target: 'model-table', actions: [{ label: '接入规范', action: 'go', icon: 'plug', data: 'data-href="#/hub"' }] }) +
+      A.toolbar({ placeholder: '搜索模型名称或能力…', target: 'model-table', actions: S.isAdmin() ? [{ label: '接入规范 (ADMIN)', action: 'go', icon: 'plug', data: 'data-href="#/hub"' }] : [{ label: '咨询 API 接入', action: 'consult', icon: 'headset', data: 'data-type="AI大模型"' }] }) +
       A.table([
         { label: '模型名称', render: function (m) { return '<div class="cell-main">' + esc(m.name) + '</div><div class="cell-sub">' + esc(m.vendor) + '</div>'; } },
         { label: '类型', render: function (m) { return A.pill(m.type, 'blue'); } },
@@ -159,7 +159,7 @@
 
       '<div class="grid g2 mt32"><div class="card card-pad"><h3 class="h3 mb16">接入方式</h3>' +
       '<ul class="checklist">' + ['REST API（JSON / HTTPS / /api/v1/）', 'OAuth 2.0 客户端凭证或签名机制', 'OIDC 单点登录，授权码模式优先 PKCE', 'X-Request-ID 全链路请求追踪', '按应用、用户和接口三级限流'].map(function (x) { return '<li>' + I('check', 16) + '<span>' + esc(x) + '</span></li>'; }).join('') + '</ul>' +
-      '<a class="tile-link mt16" href="#/hub/api">查看 API 路由与网关配置' + I('chevron', 14) + '</a></div>' +
+      (S.isAdmin() ? '<a class="tile-link mt16" href="#/hub/api">查看 API 路由与网关配置 (ADMIN)' + I('chevron', 14) + '</a>' : '<a class="tile-link mt16" href="#/console/models">查看我的大模型服务' + I('chevron', 14) + '</a>') + '</div>' +
       '<div class="card card-pad"><h3 class="h3 mb16">合规边界</h3>' +
       '<div class="alert warn">' + I('alert') + '<span>大模型服务应明确供应商成本、调用成本与合规边界。涉及国际模型接入时，需单独评估数据跨境要求；生成式 AI 服务相关备案与安全评估由专业合规人员确认。</span></div>' +
       '<ul class="checklist">' + ['算法备案与安全评估（按适用情形）', 'AI 生成合成内容标识', '个人信息保护与隐私政策', '数据与调用日志分类分级'].map(function (x) { return '<li>' + I('check', 16) + '<span>' + esc(x) + '</span></li>'; }).join('') + '</ul></div></div>' +
@@ -167,44 +167,7 @@
     return { html: html, title: 'AI大模型' };
   });
 
-  /* ==================== AI算力 ==================== */
-  reg('/gpu', function () {
-    const s = st();
-    const html = '<section class="section"><div class="container">' +
-      businessDetailStart('c_02', 'cpu') +
-      '<div class="grow"><span class="eyebrow">GPU COMPUTE SERVICE</span><h1 class="h2 mt6">AI算力</h1>' +
-      '<p class="muted mt6">GPU 型号、显存、配置、可租状态、租期及价格 · 资源分配由独立算力租赁系统执行</p></div>' +
-      '<a class="btn btn-primary" href="#/console/gpu">我的算力订单' + I('arrowRight', 16) + '</a></div>' +
-
-      '<div class="alert warn mt24">' + I('alert') + '<span><b>数据口径说明</b> · 方案 3.3 约定：外部 GPU 系统未开放数据接口时，门户仅展示产品信息、可租状态与申请记录，不虚构实时资源状态。本页数量为示例数据。</span></div>' +
-
-      '<div class="mt24">' + A.sectionHead('GPU 产品', '选择适合任务的算力配置', '按小时、按月、按年租用；支持推理、微调、训练、渲染等场景。') +
-      '<div class="grid g3">' + s.gpuProducts.map(gpuCard).join('') + '</div></div>' +
-
-      '<div class="mt32">' + A.sectionHead('租赁流程', '从申请到进入算力系统', '对应方案 4.7 GPU 租赁接入示例，共 8 步。') +
-      '<div class="step-grid">' + [
-        ['查看 GPU 产品', '门户展示型号、显存、配置、租期与价格'],
-        ['提交租赁申请', '登录门户，填写配置、租期与用途说明'],
-        ['门户创建申请 / 订单', '生成门户侧订单记录与幂等编号'],
-        ['调用 GPU 系统接口', '已具备 API 时由接入中心路由调用'],
-        ['GPU 系统审核分配', '外部系统校验库存并分配实例'],
-        ['Webhook 回传结果', '验签、时间戳与防重放后更新状态'],
-        ['门户更新订单状态', '同步服务状态并发送用户消息'],
-        ['SSO / 安全链接进入', '通过短时授权码进入算力管理系统']
-      ].map(function (x, i) {
-        return '<div class="step"><div class="step-no">' + (i + 1) + '</div><h4 class="h4">' + x[0] + '</h4><p>' + x[1] + '</p></div>';
-      }).join('') + '</div>' +
-      '<div class="note-box mt16">若现有 GPU 系统暂未开放 API，首期采用<b>人工审核 + 门户申请记录 + 外部系统安全跳转</b>，不为门户上线而重建完整 GPU 调度系统。</div></div>' +
-
-      '<div class="grid g2 mt32"><div class="card card-pad"><h3 class="h3 mb16">租期与计费</h3>' +
-      '<div class="kv-grid">' + [['按小时', '弹性按量，适合短时推理与测试'], ['按月', '固定租期，价格更优'], ['按年 / 专属池', '独占资源与专属网络'], ['询价', '企业专属配置与运维保障']].map(function (x) {
-        return '<div style="border:1px solid var(--line);border-radius:10px;padding:14px"><div class="h4">' + x[0] + '</div><div class="small muted mt6">' + x[1] + '</div></div>';
-      }).join('') + '</div></div>' +
-      '<div class="card card-pad"><h3 class="h3 mb16">客户身份与用途管理</h3>' +
-      '<ul class="checklist">' + ['企业客户需完成主体资料登记', 'GPU 用途需符合网络安全管理要求', '实例访问通过 SSO 或安全网页跳转', '租期到期与服务状态变更主动提醒', '订单、支付流水保留完整历史'].map(function (x) { return '<li>' + I('shieldCheck', 16) + '<span>' + esc(x) + '</span></li>'; }).join('') + '</ul></div></div>' +
-      '</div></section>';
-    return { html: html, title: 'AI算力' };
-  });
+  /* /gpu 路由已由 gpu-console.js 升级为 BuddyGPU 风格直接自助算力选配控制台 */
 
   /* ==================== AI智能体开发 ==================== */
   reg('/agents', function () {
@@ -351,7 +314,7 @@
       ].map(function (x) { return '<li>' + I('check', 16) + '<span>' + esc(x) + '</span></li>'; }).join('') + '</ul>' +
       '<div class="note-box mt16">' + esc(st().meta.notice) + '</div>' +
       '<div class="row wrap mt16"><button class="btn btn-outline btn-sm" data-action="access" data-id="' + s.integration_app_id + '" data-name="' + esc(s.name) + '">查看访问入口</button>' +
-      '<a class="btn btn-outline btn-sm" href="#/hub/apps">外部系统登记</a></div></div></div>' +
+      (S.isAdmin() ? '<a class="btn btn-outline btn-sm" href="#/hub/apps">外部系统登记 (ADMIN)</a>' : '') + '</div></div></div>' +
 
       (related.length ? '<div class="mt32">' + A.sectionHead('相关服务', '同分类的其他服务') + '<div class="grid g3">' + related.map(serviceCard).join('') + '</div></div>' : '') +
       '</div></section>';
@@ -369,18 +332,20 @@
   }
 
   reg('/login', function () {
+    const q = A.currentQuery();
+    const isAdminPreset = q.role === 'admin';
     const html = '<div class="auth-wrap">' + authSide() +
-      '<div class="auth-form"><div class="auth-form-inner"><h2 class="h2">欢迎回来</h2><p class="muted mb24">登录后查看已授权服务、订单与账户信息</p>' +
-      '<div class="alert info">' + I('info') + '<span><b>演示账号</b><br>普通用户：demo / demo123456<br>管理员：admin / admin123456</span></div>' +
-      '<div class="field"><label>用户名 / 邮箱 <em>*</em></label><input class="input" name="username" placeholder="请输入用户名或邮箱" value="demo"></div>' +
-      '<div class="field"><label>密码 <em>*</em></label><input class="input" name="password" type="password" placeholder="请输入密码" value="demo123456"></div>' +
+      '<div class="auth-form"><div class="auth-form-inner"><h2 class="h2">' + (isAdminPreset ? '平台管理员登录' : '欢迎回来') + '</h2><p class="muted mb24">' + (isAdminPreset ? '登录后进入独立运营管理后台与 K8s 集群接入中心' : '普通用户登录进入自助算力控制台；管理员账号将自动进入平台管理后台') + '</p>' +
+      '<div class="alert info">' + I('info') + '<span><b>演示账号（权限已严格隔离）</b><br>普通用户：<code>demo / demo123456</code>（仅见用户算力控制台）<br>平台管理员：<code>admin / admin123456</code>（可见运营后台与接入中心）</span></div>' +
+      '<div class="field"><label>用户名 / 邮箱 <em>*</em></label><input class="input" name="username" placeholder="请输入用户名或邮箱" value="' + (isAdminPreset ? 'admin' : 'demo') + '"></div>' +
+      '<div class="field"><label>密码 <em>*</em></label><input class="input" name="password" type="password" placeholder="请输入密码" value="' + (isAdminPreset ? 'admin123456' : 'demo123456') + '"></div>' +
       '<div class="row between mb16"><label class="row small muted" style="gap:6px;cursor:pointer"><input type="checkbox" checked> 记住登录状态</label><a class="small" style="color:var(--blue)" href="#/register">还没有账户？立即注册</a></div>' +
       '<button class="btn btn-primary btn-block btn-lg" data-action="do-login">登录</button>' +
-      '<div class="divider"></div><div class="row" style="gap:8px"><button class="btn btn-outline btn-sm grow" data-action="fill-demo" data-user="demo">填入普通用户</button>' +
-      '<button class="btn btn-outline btn-sm grow" data-action="fill-demo" data-user="admin">填入管理员</button></div>' +
-      '<div class="row mt24" style="gap:8px;justify-content:center"><a class="small muted" href="#/">返回首页</a><span class="muted">·</span><a class="small muted" href="#/console">用户中心</a><span class="muted">·</span><a class="small muted" href="#/admin">管理后台</a></div>' +
+      '<div class="divider"></div><div class="row" style="gap:8px"><button class="btn btn-outline btn-sm grow" data-action="fill-demo" data-user="demo">填入普通用户 (demo)</button>' +
+      '<button class="btn btn-outline btn-sm grow" data-action="fill-demo" data-user="admin">填入管理员 (admin)</button></div>' +
+      '<div class="row mt24" style="gap:8px;justify-content:center"><a class="small muted" href="#/">返回首页</a><span class="muted">·</span><a class="small muted" href="#/console">用户算力控制台</a></div>' +
       '</div></div></div>';
-    return { html: html, title: '登录' };
+    return { html: html, title: isAdminPreset ? '管理员登录' : '登录' };
   });
 
   reg('/register', function () {
