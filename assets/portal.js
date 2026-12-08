@@ -456,25 +456,25 @@
   act('do-login', function () {
     const u = (document.querySelector('.auth-form [name="username"]') || {}).value || '';
     const p = (document.querySelector('.auth-form [name="password"]') || {}).value || '';
-    const r = S.login(u.trim(), p.trim());
-    if (!r.ok) { A.toast(r.msg, true); return; }
-    S.audit('用户认证', '登录成功', 'username=' + u.trim());
-    A.toast('登录成功，欢迎回来');
-    A.go(u.trim() === 'admin' ? '#/admin' : '#/console');
+    Promise.resolve(window.AIYC_API.auth.login(u.trim(), p.trim())).then(function (r) {
+      if (!r || !r.ok) { A.toast((r && r.msg) || '登录失败', true); return; }
+      if (window.AIYC_API.config.driver === 'mock') S.audit('用户认证', '登录成功', 'username=' + u.trim());
+      A.toast('登录成功，欢迎回来');
+      A.go(u.trim() === 'admin' || (r.user && r.user.is_admin) ? '#/admin' : '#/console');
+    });
   });
 
   act('do-register', function () {
     const v = function (n) { const e = document.querySelector('.auth-form [name="' + n + '"]'); return e ? e.value.trim() : ''; };
     if (!v('username') || !v('realname') || !v('phone') || !v('password')) { A.toast('请填写完整必填信息', true); return; }
-    if (st().users.some(function (x) { return x.username === v('username'); })) { A.toast('该用户名已被使用', true); return; }
     if (v('password').length < 8) { A.toast('密码至少需要 8 位', true); return; }
-    const id = A.uid('u');
-    S.add('users', { id: id, username: v('username'), realname: v('realname'), phone: v('phone'), email: v('email'), password_hash: v('password'), status: 1, role: v('accountType'), tenant_id: null, created_at: A.nowStr(), last_login: A.nowStr() });
-    S.state.session = { user_id: id, role: 'user', at: new Date().toISOString() }; S.save();
-    S.notify('欢迎使用 智算云创AICloud', '您的账户已注册成功，可浏览服务目录并提交业务申请。', '系统');
-    S.audit('用户认证', '注册新账户', v('username'));
-    A.toast('注册成功，已自动登录');
-    A.go('#/console');
+    Promise.resolve(window.AIYC_API.auth.register({
+      username: v('username'), realname: v('realname'), phone: v('phone'), email: v('email'), password: v('password'), accountType: v('accountType')
+    })).then(function (r) {
+      if (!r || !r.ok) { A.toast((r && r.msg) || '注册失败', true); return; }
+      A.toast('注册成功，已自动登录');
+      A.go('#/console');
+    });
   });
 
   /* 业务申请（服务 / GPU） */

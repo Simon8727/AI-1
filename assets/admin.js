@@ -458,23 +458,26 @@
       A.field('可租状态', 'rent_status', g.rent_status, { type: 'select', options: ['可租', '需预约', '暂不可租'] }) +
       '</div>',
       okText: '保存', onOk: function () {
-        const res = window.AIYC_API.nodes.updateAdminPricing(g.id, {
+        return Promise.resolve(window.AIYC_API.nodes.updateAdminPricing(g.id, {
           price_hour: Number(A.formVal('price_hour')) || g.price_hour,
           price_day: Number(A.formVal('price_day')) || g.price_day,
           price_week: Number(A.formVal('price_week')) || g.price_week,
           price_month: Number(A.formVal('price_month')) || g.price_month,
           stock: Math.max(0, Number(A.formVal('stock')) || 0),
           rent_status: A.formVal('rent_status')
+        })).then(function (res) {
+          if (!res || !res.ok) { A.toast((res && res.error) || '更新失败', true); return false; }
+          A.toast('算力产品定价与库存已同步更新'); A.render();
         });
-        if (!res.ok) { A.toast(res.error, true); return false; }
-        A.toast('算力产品定价与库存已同步更新'); A.render();
       } });
   });
   act('toggle-gpu', function (el, d) {
     const g = st().gpuProducts.find(function (x) { return x.id === d.id; }); if (!g) return;
     const nextStatus = g.rent_status === '可租' ? '需预约' : '可租';
-    window.AIYC_API.nodes.updateAdminPricing(g.id, { rent_status: nextStatus });
-    A.toast(g.name + ' 已切换为「' + nextStatus + '」'); A.render();
+    Promise.resolve(window.AIYC_API.nodes.updateAdminPricing(g.id, { rent_status: nextStatus })).then(function (res) {
+      if (!res || !res.ok) { A.toast((res && res.error) || '切换失败', true); return; }
+      A.toast(g.name + ' 已切换为「' + nextStatus + '」'); A.render();
+    });
   });
   act('order-review', function (el, d) {
     const o = st().orders.find(function (x) { return x.id === d.id; }); if (!o) return;

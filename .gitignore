@@ -4,3 +4,9 @@ Thumbs.db
 node_modules/
 .workbuddy/
 .chrome*/
+backend/.venv/
+backend/data/
+backend/.env
+__pycache__/
+*.pyc
+.pytest_cache/

@@ -1,6 +1,7 @@
 /* 智算云创AICloud · 统一 API 客户端层 (ApiClient)
-   当前默认 driver = 'mock'（使用本地 Store / localStorage 持久化演示）
-   阶段 2 接入真实后端时，仅需将 driver 切换为 'http' 并配置 baseUrl = '/api/v1'，UI 层零改动 */
+   双模式自适应架构：
+   - driver = 'http'：自动探测到阶段 2 FastAPI 后端 (/api/v1/health) 时启用，所有读写走真实 /api/v1/* REST + WebSocket，数据持久化至 SQLite / PostgreSQL
+   - driver = 'mock'：无后端离线打开 index.html 时自动降级至本地 Store / localStorage 演示，零报错兼容 */
 (function () {
   'use strict';
 
@@ -8,6 +9,8 @@
   const S = A.Store;
   const st = function () { return S.state; };
   const me = function () { return S.me(); };
+
+  const JWT_KEY = 'aiyc_jwt_token';
 
   const DISK_RATES = {
     hourly: 0.0008,
@@ -58,6 +61,16 @@
     return out;
   }
 
+  function getToken() {
+    try { return localStorage.getItem(JWT_KEY) || ''; } catch (e) { return ''; }
+  }
+  function setToken(tok) {
+    try {
+      if (tok) localStorage.setItem(JWT_KEY, tok);
+      else localStorage.removeItem(JWT_KEY);
+    } catch (e) { }
+  }
+
   function quoteInstance(spec) {
     const p = (st().gpuProducts || []).find(function (x) { return x.id === spec.product_id; }) || st().gpuProducts[0];
     const billing = spec.billing_mode || 'hourly';
@@ -95,12 +108,137 @@
     };
   }
 
-  /* ==================== 统一 API 客户端（MockAdapter，接口路径对齐 /api/v1/*） ==================== */
+  /* ==================== HTTP 传输层（阶段 2 FastAPI 对接） ==================== */
+  async function httpJson(method, path, body, extraHeaders) {
+    const headers = Object.assign({ 'Content-Type': 'application/json' }, extraHeaders || {});
+    const tok = getToken();
+    if (tok && !headers.Authorization) headers.Authorization = 'Bearer ' + tok;
+    const opts = { method: method, headers: headers };
+    if (body !== undefined && body !== null && method !== 'GET' && method !== 'HEAD') {
+      opts.body = JSON.stringify(body);
+    }
+    const resp = await fetch(API.config.baseUrl + path, opts);
+    let payload = null;
+    try { payload = await resp.json(); } catch (e) { payload = null; }
+    if (!resp.ok || !payload || payload.code !== 'SUCCESS') {
+      return {
+        ok: false,
+        status: resp.status,
+        code: (payload && payload.code) || 'HTTP_ERROR',
+        error: (payload && payload.message) || ('请求失败 (' + resp.status + ')'),
+        data: payload && payload.data
+      };
+    }
+    return { ok: true, data: payload.data, request_id: payload.request_id };
+  }
+
+  function applyBootstrap(d) {
+    if (!d || !st()) return;
+    if (Array.isArray(d.gpuProducts)) st().gpuProducts = d.gpuProducts;
+    if (Array.isArray(d.gpuImages)) st().gpuImages = d.gpuImages;
+    if (d.user) {
+      const u = d.user;
+      const idx = (st().users || []).findIndex(function (x) { return x.id === u.id; });
+      if (idx >= 0) st().users[idx] = Object.assign({}, st().users[idx], u);
+      else st().users.unshift(u);
+      st().session = { user_id: u.id, role: u.is_admin ? 'admin' : 'user', at: new Date().toISOString() };
+      if (d.wallet) {
+        if (!st().wallets) st().wallets = [];
+        const wi = st().wallets.findIndex(function (x) { return x.user_id === u.id; });
+        if (wi >= 0) st().wallets[wi] = d.wallet;
+        else st().wallets.push(d.wallet);
+      }
+      if (Array.isArray(d.gpuInstances)) {
+        st().gpuInstances = (st().gpuInstances || []).filter(function (x) { return x.user_id !== u.id; }).concat(d.gpuInstances);
+      }
+      if (Array.isArray(d.vouchers)) {
+        st().vouchers = (st().vouchers || []).filter(function (x) { return x.user_id !== u.id; }).concat(d.vouchers);
+      }
+      if (Array.isArray(d.walletTransactions)) {
+        st().walletTransactions = (st().walletTransactions || []).filter(function (x) { return x.user_id !== u.id; }).concat(d.walletTransactions);
+      }
+      if (Array.isArray(d.orders)) {
+        st().orders = (st().orders || []).filter(function (x) { return x.user_id !== u.id; }).concat(d.orders);
+      }
+      if (Array.isArray(d.invoices)) {
+        st().invoices = (st().invoices || []).filter(function (x) { return x.user_id !== u.id; }).concat(d.invoices);
+      }
+      if (Array.isArray(d.apiKeys)) {
+        st().apiKeys = (st().apiKeys || []).filter(function (x) { return x.user_id !== u.id; }).concat(d.apiKeys);
+      }
+      if (Array.isArray(d.messages)) {
+        st().messages = (st().messages || []).filter(function (x) { return x.user_id !== u.id; }).concat(d.messages);
+      }
+      if (Array.isArray(d.paymentTransactions)) {
+        st().paymentTransactions = d.paymentTransactions;
+      }
+      if (d.admin) {
+        if (Array.isArray(d.admin.auditLogs)) st().auditLogs = d.admin.auditLogs;
+        if (Array.isArray(d.admin.allOrders)) st().orders = d.admin.allOrders;
+      }
+    }
+    S.save();
+  }
+
+  async function syncBootstrap() {
+    if (API.config.driver !== 'http') return false;
+    const res = await httpJson('GET', '/bootstrap');
+    if (res.ok && res.data) {
+      applyBootstrap(res.data);
+      return true;
+    }
+    return false;
+  }
+
+  async function initBackend() {
+    if (typeof fetch !== 'function' || window.location.protocol.indexOf('http') !== 0) return;
+    try {
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = controller ? setTimeout(function () { controller.abort(); }, 1800) : null;
+      const resp = await fetch('/api/v1/health', controller ? { signal: controller.signal } : undefined);
+      if (timer) clearTimeout(timer);
+      if (!resp.ok) return;
+      const json = await resp.json();
+      if (!json || json.code !== 'SUCCESS') return;
+
+      API.config.driver = 'http';
+      API.config.backendInfo = json.data || {};
+
+      /* 若尚无 JWT 且本地处于默认 demo 自动登录态，自动签发真实 JWT 会话 */
+      if (!getToken() && st() && st().session && st().session.user_id === 'u_1001') {
+        const loginRes = await httpJson('POST', '/auth/login', { username: 'demo', password: 'demo123456' });
+        if (loginRes.ok && loginRes.data && loginRes.data.access_token) {
+          setToken(loginRes.data.access_token);
+        }
+      }
+      /* 若已有 JWT，校验并从真实数据库同步全部业务数据；若无 JWT 且已退出则保持未登录 */
+      if (getToken()) {
+        const synced = await syncBootstrap();
+        if (!synced) {
+          setToken('');
+          st().session = null;
+          S.save();
+        }
+      } else {
+        await syncBootstrap();
+      }
+      A.render(true);
+    } catch (e) {
+      /* 离线静态模式保持 driver = 'mock' */
+    }
+  }
+
+  /* ==================== 统一 API 客户端（Mock / Http 双驱动） ==================== */
   const API = {
     config: {
-      driver: 'mock', /* 'mock' | 'http' */
-      baseUrl: '/api/v1'
+      driver: 'mock', /* 自动探测 /api/v1/health 后升级为 'http' */
+      baseUrl: '/api/v1',
+      backendInfo: null
     },
+
+    syncBootstrap: syncBootstrap,
+    initBackend: initBackend,
+    getToken: getToken,
 
     pricing: {
       unitGpuPrice: unitGpuPrice,
@@ -136,6 +274,12 @@
       },
       /* PATCH /api/v1/admin/gpu/nodes/:id */
       updateAdminPricing: function (id, patch) {
+        if (API.config.driver === 'http') {
+          return httpJson('PATCH', '/admin/gpu/nodes/' + encodeURIComponent(id), patch).then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const g = (st().gpuProducts || []).find(function (x) { return x.id === id; });
         if (!g) return { ok: false, error: '算力节点不存在' };
         if (patch.price_hour !== undefined && Number(patch.price_hour) > 0) g.price_hour = Number(patch.price_hour);
@@ -166,6 +310,12 @@
         return (st().gpuImages || []).find(function (x) { return x.id === id; }) || st().gpuImages[0];
       },
       importDocker: function (payload) {
+        if (API.config.driver === 'http') {
+          return httpJson('POST', '/images/import', payload).then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const u = me(); if (!u) return { ok: false, error: '未登录' };
         const newId = 'IMGCUST' + A.orderNo().slice(3) + Math.floor(100 + Math.random() * 899);
         const ports = (payload.ports || '8888 (JupyterLab)').split(/[,，]/).map(function (x) { return x.trim(); }).filter(Boolean);
@@ -182,6 +332,12 @@
         return { ok: true, data: item };
       },
       updateCustom: function (id, patch) {
+        if (API.config.driver === 'http') {
+          return httpJson('PATCH', '/images/' + encodeURIComponent(id), patch).then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const im = API.images.get(id); if (!im) return { ok: false, error: '镜像不存在' };
         if (patch.name) im.name = patch.name;
         if (patch.desc !== undefined) im.desc = patch.desc;
@@ -189,6 +345,12 @@
         return { ok: true, data: im };
       },
       removeCustom: function (id) {
+        if (API.config.driver === 'http') {
+          return httpJson('DELETE', '/images/' + encodeURIComponent(id)).then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         st().gpuImages = (st().gpuImages || []).filter(function (x) { return x.id !== id; });
         S.audit('镜像中心', '删除私有镜像', id);
         S.save();
@@ -207,6 +369,13 @@
         return (st().walletTransactions || []).filter(function (x) { return x.user_id === u.id; });
       },
       recharge: function (amount, channel) {
+        if (API.config.driver === 'http') {
+          const idem = 'web_rch_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+          return httpJson('POST', '/wallet/recharge', { amount: Number(amount), channel: channel, auto_settle_sandbox: true }, { 'Idempotency-Key': idem }).then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const u = me(); if (!u) return { ok: false, error: '未登录' };
         const amt = Number(amount) || 0;
         if (amt < 10) return { ok: false, error: '单次充值金额不能低于 ¥10' };
@@ -237,6 +406,12 @@
         return { ok: true, data: { balance: w.balance, ref_no: ref, bonus: bonus } };
       },
       claimDevVoucher: function () {
+        if (API.config.driver === 'http') {
+          return httpJson('POST', '/wallet/vouchers/claim').then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const u = me(); if (!u) return { ok: false, error: '未登录' };
         const exists = (st().vouchers || []).some(function (v) { return v.user_id === u.id && v.name === '开发者算力补贴券'; });
         if (exists) return { ok: false, error: '您已领取过该开发者补贴券' };
@@ -249,6 +424,12 @@
         return { ok: true, data: v };
       },
       applyInvoice: function (title, type, amount) {
+        if (API.config.driver === 'http') {
+          return httpJson('POST', '/wallet/invoices', { title: title, type: type, amount: Number(amount) }).then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const u = me(); if (!u) return { ok: false, error: '未登录' };
         const amt = Number(amount) || 0;
         if (!title || amt <= 0) return { ok: false, error: '请填写有效发票抬头与金额' };
@@ -276,7 +457,18 @@
       get: function (id) {
         return (st().gpuInstances || []).find(function (x) { return x.id === id; });
       },
+      terminalWsUrl: function (id) {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        return proto + '//' + window.location.host + API.config.baseUrl + '/instances/' + encodeURIComponent(id) + '/terminal?token=' + encodeURIComponent(getToken());
+      },
       create: function (spec) {
+        if (API.config.driver === 'http') {
+          const idem = 'web_ins_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+          return httpJson('POST', '/instances', spec, { 'Idempotency-Key': idem }).then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const u = me(); if (!u) return { ok: false, error: '请先登录' };
         const p = API.nodes.get(spec.product_id);
         const im = API.images.get(spec.image_id);
@@ -352,6 +544,12 @@
         return { ok: true, data: newInst };
       },
       stop: function (id) {
+        if (API.config.driver === 'http') {
+          return httpJson('POST', '/instances/' + encodeURIComponent(id) + '/stop').then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const ins = API.instances.get(id); if (!ins) return { ok: false, error: '实例不存在' };
         if (ins.status === '运行中') {
           const p = API.nodes.get(ins.product_id);
@@ -364,6 +562,12 @@
         return { ok: true, data: ins };
       },
       start: function (id) {
+        if (API.config.driver === 'http') {
+          return httpJson('POST', '/instances/' + encodeURIComponent(id) + '/start').then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const ins = API.instances.get(id); if (!ins) return { ok: false, error: '实例不存在' };
         const w = S.wallet(me().id);
         if (ins.billing_mode === 'hourly' && w.balance < 5) {
@@ -380,6 +584,12 @@
         return { ok: true, data: ins };
       },
       startNoGpu: function (id) {
+        if (API.config.driver === 'http') {
+          return httpJson('POST', '/instances/' + encodeURIComponent(id) + '/start-nogpu').then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const ins = API.instances.get(id); if (!ins) return { ok: false, error: '实例不存在' };
         ins.status = '无卡模式'; ins.no_gpu_mode = true;
         ins.metrics.gpu_util = 0; ins.metrics.vram_used = 0; ins.metrics.cpu_util = 12; ins.metrics.ram_used = 4.2;
@@ -388,6 +598,12 @@
         return { ok: true, data: ins };
       },
       restart: function (id) {
+        if (API.config.driver === 'http') {
+          return httpJson('POST', '/instances/' + encodeURIComponent(id) + '/restart').then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const ins = API.instances.get(id); if (!ins) return { ok: false, error: '实例不存在' };
         const prev = ins.status;
         ins.status = '重启中';
@@ -395,6 +611,7 @@
         return { ok: true, data: ins, prevStatus: prev };
       },
       markReady: function (id, status, metricsPatch, auditAction) {
+        if (API.config.driver === 'http') return { ok: true };
         const ins = API.instances.get(id);
         if (!ins) return { ok: false, error: '实例不存在' };
         ins.status = status || '运行中';
@@ -406,6 +623,12 @@
         return { ok: true, data: ins };
       },
       changeImage: function (id, newImgId) {
+        if (API.config.driver === 'http') {
+          return httpJson('POST', '/instances/' + encodeURIComponent(id) + '/change-image', { image_id: newImgId }).then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res.ok ? { ok: true, data: res.data.image } : res;
+          });
+        }
         const ins = API.instances.get(id);
         const targetImg = API.images.get(newImgId);
         if (!ins || !targetImg) return { ok: false, error: '参数无效' };
@@ -417,6 +640,12 @@
         return { ok: true, data: targetImg };
       },
       saveImage: function (id, name, tagsStr, desc) {
+        if (API.config.driver === 'http') {
+          return httpJson('POST', '/instances/' + encodeURIComponent(id) + '/save-image', { name: name, tags: tagsStr || '私有镜像', desc: desc || '' }).then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const ins = API.instances.get(id); const u = me();
         if (!ins || !u || !name) return { ok: false, error: '请填写镜像名称' };
         const newId = 'IMGCUST' + A.orderNo().slice(3) + Math.floor(100 + Math.random() * 899);
@@ -437,6 +666,12 @@
         return { ok: true, data: item };
       },
       expandDisk: function (id, addGb) {
+        if (API.config.driver === 'http') {
+          return httpJson('POST', '/instances/' + encodeURIComponent(id) + '/expand-disk', { add_gb: Number(addGb) || 100 }).then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const ins = API.instances.get(id); if (!ins) return { ok: false, error: '实例不存在' };
         const gb = Number(addGb) || 100;
         const fee = +(gb * 0.45).toFixed(2);
@@ -452,6 +687,12 @@
         return { ok: true, data: { disk_data: ins.disk_data, fee: fee } };
       },
       renew: function (id, mode, qty) {
+        if (API.config.driver === 'http') {
+          return httpJson('POST', '/instances/' + encodeURIComponent(id) + '/renew', { billing_mode: mode, duration: Number(qty) || 1 }).then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const ins = API.instances.get(id); if (!ins) return { ok: false, error: '实例不存在' };
         const p = API.nodes.get(ins.product_id);
         const n = Math.max(1, Number(qty) || 1);
@@ -474,6 +715,12 @@
         return { ok: true, data: { billing_label: bLabel, expire_at: ins.expire_at, total: total } };
       },
       release: function (id) {
+        if (API.config.driver === 'http') {
+          return httpJson('DELETE', '/instances/' + encodeURIComponent(id)).then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const ins = API.instances.get(id); if (!ins) return { ok: false, error: '实例不存在' };
         const refund = ins.billing_mode !== 'hourly' ? +(ins.unit_price * ins.gpu_count * 0.25).toFixed(2) : 0;
         if (ins.status === '运行中' || ins.status === '启动中') {
@@ -492,6 +739,12 @@
         return { ok: true, data: { name: ins.name, refund: refund } };
       },
       addPort: function (id, port, name) {
+        if (API.config.driver === 'http') {
+          return httpJson('POST', '/instances/' + encodeURIComponent(id) + '/ports', { port: parseInt(port, 10), name: name || '' }).then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const ins = API.instances.get(id); if (!ins) return { ok: false, error: '实例不存在' };
         const pt = parseInt(port, 10);
         if (!pt || pt < 1 || pt > 65535) return { ok: false, error: '请输入 1~65535 之间的有效端口号' };
@@ -511,6 +764,13 @@
         return (st().apiKeys || []).filter(function (k) { return k.user_id === u.id; });
       },
       create: function (name, scopes) {
+        if (API.config.driver === 'http') {
+          return httpJson('POST', '/auth/tokens', { name: name, scopes: scopes }).then(async function (res) {
+            if (!res.ok) return res;
+            await syncBootstrap();
+            return { ok: true, data: res.data.token, plainToken: res.data.plain_token };
+          });
+        }
         const u = me(); if (!u) return { ok: false, error: '未登录' };
         if (!name) return { ok: false, error: '请填写 Token 备注名' };
         const fullToken = randomToken();
@@ -525,6 +785,12 @@
         return { ok: true, data: rec, plainToken: fullToken };
       },
       revoke: function (id) {
+        if (API.config.driver === 'http') {
+          return httpJson('DELETE', '/auth/tokens/' + encodeURIComponent(id)).then(async function (res) {
+            if (res.ok) await syncBootstrap();
+            return res;
+          });
+        }
         const k = (st().apiKeys || []).find(function (x) { return x.id === id; });
         if (!k) return { ok: false, error: '令牌不存在' };
         k.status = '已吊销';
@@ -534,9 +800,35 @@
       }
     },
 
-    /* /api/v1/auth（对外标准命名空间，与 apiKeys 共享实现） */
+    /* /api/v1/auth（统一认证命名空间） */
     auth: {
       me: me,
+      clearToken: function () { setToken(''); },
+      login: function (username, password) {
+        if (API.config.driver === 'http') {
+          return httpJson('POST', '/auth/login', { username: username, password: password }).then(async function (res) {
+            if (!res.ok) return { ok: false, msg: res.error };
+            setToken(res.data.access_token);
+            await syncBootstrap();
+            return { ok: true, user: res.data.user };
+          });
+        }
+        return S.login(username, password);
+      },
+      register: function (payload) {
+        if (API.config.driver === 'http') {
+          return httpJson('POST', '/auth/register', payload).then(async function (res) {
+            if (!res.ok) return { ok: false, msg: res.error };
+            setToken(res.data.access_token);
+            await syncBootstrap();
+            return { ok: true, user: res.data.user };
+          });
+        }
+        const id = A.uid('u');
+        S.add('users', { id: id, username: payload.username, realname: payload.realname, phone: payload.phone, email: payload.email, password_hash: payload.password, status: 1, role: payload.accountType || '个人开发者', tenant_id: null, created_at: A.nowStr(), last_login: A.nowStr() });
+        S.state.session = { user_id: id, role: 'user', at: new Date().toISOString() }; S.save();
+        return { ok: true, user: S.me() };
+      },
       listApiKeys: function () { return API.apiKeys.list(); },
       createApiKey: function (name, scopes) { return API.apiKeys.create(name, scopes); },
       revokeApiKey: function (id) { return API.apiKeys.revoke(id); }
@@ -560,4 +852,11 @@
   };
 
   window.AIYC_API = API;
+
+  /* 页面就绪后静默探测阶段 2 FastAPI 后端 */
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { initBackend(); });
+  } else {
+    setTimeout(initBackend, 0);
+  }
 })();

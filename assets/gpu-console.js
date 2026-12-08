@@ -586,9 +586,11 @@
 
   /* ==================== 全局交互：选配器状态变更 ==================== */
   act('quick-demo-login', function () {
-    S.login('demo', 'demo123456');
-    A.toast('已一键登录演示账号 demo（余额 ¥2,500）');
-    A.render();
+    Promise.resolve(API.auth.login('demo', 'demo123456')).then(function (r) {
+      if (!r || !r.ok) { A.toast((r && r.msg) || '登录失败', true); return; }
+      A.toast('已一键登录演示账号 demo');
+      A.render();
+    });
   });
 
   act('cfg-billing', function (el, d) { cfg.billing = d.val; cfg.duration = 1; A.render(true); });
@@ -693,10 +695,11 @@
       onOk: function () {
         const inp = document.querySelector('#modal-root [name="customAmt"]');
         const amt = Number(inp ? inp.value : rechargeState.amount) || 0;
-        const res = API.wallet.recharge(amt, rechargeState.channel);
-        if (!res.ok) { A.toast(res.error || '充值失败', true); return false; }
-        A.toast('充值成功！+' + A.money(amt) + (res.data.bonus ? '（已额外赠送 ¥' + res.data.bonus + ' 代金券）' : ''));
-        A.render(true);
+        return Promise.resolve(API.wallet.recharge(amt, rechargeState.channel)).then(function (res) {
+          if (!res || !res.ok) { A.toast((res && res.error) || '充值失败', true); return false; }
+          A.toast('充值成功！+' + A.money(amt) + (res.data && res.data.bonus ? '（已额外赠送 ¥' + res.data.bonus + ' 代金券）' : ''));
+          A.render(true);
+        });
       }
     });
   }
@@ -714,10 +717,11 @@
   });
 
   act('claim-voucher', function () {
-    const res = API.wallet.claimDevVoucher();
-    if (!res.ok) { A.toast(res.error, true); return; }
-    A.toast('领取成功！¥100 代金券已入账');
-    A.render(true);
+    Promise.resolve(API.wallet.claimDevVoucher()).then(function (res) {
+      if (!res || !res.ok) { A.toast((res && res.error) || '领取失败', true); return; }
+      A.toast('领取成功！¥100 代金券已入账');
+      A.render(true);
+    });
   });
 
   act('apply-invoice', function () {
@@ -732,17 +736,18 @@
         '</div>',
       okText: '提交开票申请',
       onOk: function () {
-        const res = API.wallet.applyInvoice(A.formVal('invTitle'), A.formVal('invType'), Number(A.formVal('invAmt')) || 0);
-        if (!res.ok) { A.toast(res.error, true); return false; }
-        A.toast('电子发票已开具，已同步至发票列表');
-        A.render(true);
+        return Promise.resolve(API.wallet.applyInvoice(A.formVal('invTitle'), A.formVal('invType'), Number(A.formVal('invAmt')) || 0)).then(function (res) {
+          if (!res || !res.ok) { A.toast((res && res.error) || '开票失败', true); return false; }
+          A.toast('电子发票已开具，已同步至发票列表');
+          A.render(true);
+        });
       }
     });
   });
 
   /* ==================== 核心动作：创建并开机 GPU 实例 ==================== */
   act('create-instance', function () {
-    const res = API.instances.create({
+    Promise.resolve(API.instances.create({
       product_id: cfg.productId,
       gpu_count: cfg.gpuCount,
       billing_mode: cfg.billing,
@@ -754,83 +759,104 @@
       auto_shutdown: cfg.autoShutdown,
       auto_renew: cfg.autoRenew,
       voucher_id: cfg.voucherId || null
-    });
-    if (!res.ok) {
-      A.toast(res.error || '创建失败', true);
-      if (res.code === 'INSUFFICIENT_BALANCE') openRechargeModal();
-      return;
-    }
-
-    const newInst = res.data;
-    cfg.instanceName = '';
-    cfg.voucherId = '';
-
-    A.toast('实例 ' + newInst.name + ' 创建成功！正在拉取镜像并启动…');
-    A.go('#/console/instances');
-
-    /* 模拟 1.4 秒拉取镜像并进入运行中状态 */
-    setTimeout(function () {
-      const target = API.instances.get(newInst.id);
-      if (target && target.status === '启动中') {
-        API.instances.markReady(newInst.id, '运行中', { gpu_util: 28, vram_used: 4.6 });
-        A.toast('实例 ' + target.name + ' 已启动就绪，可点击 JupyterLab 或 Web Terminal 连接');
-        if (A.currentPath().indexOf('/console') === 0) A.render(true);
+    })).then(function (res) {
+      if (!res || !res.ok) {
+        A.toast((res && res.error) || '创建失败', true);
+        if (res && res.code === 'INSUFFICIENT_BALANCE') openRechargeModal();
+        return;
       }
-    }, 1400);
+
+      const newInst = res.data;
+      cfg.instanceName = '';
+      cfg.voucherId = '';
+
+      if (API.config.driver === 'http') {
+        A.toast('实例 ' + newInst.name + ' 创建成功并已开机就绪！');
+        A.go('#/console/instances');
+        return;
+      }
+
+      A.toast('实例 ' + newInst.name + ' 创建成功！正在拉取镜像并启动…');
+      A.go('#/console/instances');
+
+      /* 离线 Mock 模式模拟 1.4 秒拉取镜像并进入运行中状态 */
+      setTimeout(function () {
+        const target = API.instances.get(newInst.id);
+        if (target && target.status === '启动中') {
+          API.instances.markReady(newInst.id, '运行中', { gpu_util: 28, vram_used: 4.6 });
+          A.toast('实例 ' + target.name + ' 已启动就绪，可点击 JupyterLab 或 Web Terminal 连接');
+          if (A.currentPath().indexOf('/console') === 0) A.render(true);
+        }
+      }, 1400);
+    });
   });
 
   /* ==================== 实例生命周期交互（开机/关机/无卡/重启/换镜像/保存镜像/扩容/续费/释放） ==================== */
   function findInst(id) { return API.instances.get(id); }
 
   act('inst-stop', function (el, d) {
-    const res = API.instances.stop(d.id);
-    if (!res.ok) { A.toast(res.error, true); return; }
-    A.toast('实例 ' + res.data.name + ' 已关机，已停止 GPU 算力计费并保留数据盘');
-    A.render(true);
+    Promise.resolve(API.instances.stop(d.id)).then(function (res) {
+      if (!res || !res.ok) { A.toast((res && res.error) || '关机失败', true); return; }
+      A.toast('实例 ' + res.data.name + ' 已关机，已停止 GPU 算力计费并保留数据盘');
+      A.render(true);
+    });
   });
 
   act('inst-start', function (el, d) {
-    const res = API.instances.start(d.id);
-    if (!res.ok) {
-      A.toast(res.error, true);
-      if (res.code === 'INSUFFICIENT_BALANCE') openRechargeModal();
-      return;
-    }
-    const ins = res.data;
-    A.toast('正在启动实例 ' + ins.name + '…');
-    A.render(true);
-    setTimeout(function () {
-      const t = findInst(ins.id);
-      if (t && t.status === '启动中') {
-        API.instances.markReady(ins.id, '运行中', { gpu_util: 35, vram_used: 6.2, cpu_util: 22, ram_used: 14.5 });
-        A.toast('实例 ' + t.name + ' 已开机运行');
-        A.render(true);
+    Promise.resolve(API.instances.start(d.id)).then(function (res) {
+      if (!res || !res.ok) {
+        A.toast((res && res.error) || '开机失败', true);
+        if (res && res.code === 'INSUFFICIENT_BALANCE') openRechargeModal();
+        return;
       }
-    }, 1000);
+      const ins = res.data;
+      if (API.config.driver === 'http') {
+        A.toast('实例 ' + ins.name + ' 已开机运行');
+        A.render(true);
+        return;
+      }
+      A.toast('正在启动实例 ' + ins.name + '…');
+      A.render(true);
+      setTimeout(function () {
+        const t = findInst(ins.id);
+        if (t && t.status === '启动中') {
+          API.instances.markReady(ins.id, '运行中', { gpu_util: 35, vram_used: 6.2, cpu_util: 22, ram_used: 14.5 });
+          A.toast('实例 ' + t.name + ' 已开机运行');
+          A.render(true);
+        }
+      }, 1000);
+    });
   });
 
   act('inst-start-nogpu', function (el, d) {
-    const res = API.instances.startNoGpu(d.id);
-    if (!res.ok) { A.toast(res.error, true); return; }
-    A.toast('实例 ' + res.data.name + ' 已进入无卡模式（¥0.10/时），可连接 SSH / 终端管理数据');
-    A.render(true);
+    Promise.resolve(API.instances.startNoGpu(d.id)).then(function (res) {
+      if (!res || !res.ok) { A.toast((res && res.error) || '操作失败', true); return; }
+      A.toast('实例 ' + res.data.name + ' 已进入无卡模式（¥0.10/时），可连接 SSH / 终端管理数据');
+      A.render(true);
+    });
   });
 
   act('inst-restart', function (el, d) {
-    const res = API.instances.restart(d.id);
-    if (!res.ok) { A.toast(res.error, true); return; }
-    const ins = res.data;
-    const prev = res.prevStatus;
-    A.toast('正在重启实例 ' + ins.name + '…');
-    A.render(true);
-    setTimeout(function () {
-      const t = findInst(ins.id);
-      if (t && t.status === '重启中') {
-        API.instances.markReady(ins.id, prev === '无卡模式' ? '无卡模式' : '运行中', null, '重启实例');
-        A.toast('实例 ' + t.name + ' 重启完成');
+    Promise.resolve(API.instances.restart(d.id)).then(function (res) {
+      if (!res || !res.ok) { A.toast((res && res.error) || '重启失败', true); return; }
+      const ins = res.data;
+      if (API.config.driver === 'http') {
+        A.toast('实例 ' + ins.name + ' 重启完成');
         A.render(true);
+        return;
       }
-    }, 900);
+      const prev = res.prevStatus;
+      A.toast('正在重启实例 ' + ins.name + '…');
+      A.render(true);
+      setTimeout(function () {
+        const t = findInst(ins.id);
+        if (t && t.status === '重启中') {
+          API.instances.markReady(ins.id, prev === '无卡模式' ? '无卡模式' : '运行中', null, '重启实例');
+          A.toast('实例 ' + t.name + ' 重启完成');
+          A.render(true);
+        }
+      }, 900);
+    });
   });
 
   /* 更换镜像（重装系统） */
@@ -848,10 +874,11 @@
         '<div class="note-box">当前镜像：<b>' + esc(ins.image_name) + '</b>（' + esc(ins.image_id) + '）</div>',
       okText: '确认更换并重建容器',
       onOk: function () {
-        const res = API.instances.changeImage(ins.id, A.formVal('newImgId'));
-        if (!res.ok) { A.toast(res.error, true); return false; }
-        A.toast('已更换镜像：' + res.data.name);
-        A.render(true);
+        return Promise.resolve(API.instances.changeImage(ins.id, A.formVal('newImgId'))).then(function (res) {
+          if (!res || !res.ok) { A.toast((res && res.error) || '更换镜像失败', true); return false; }
+          A.toast('已更换镜像：' + res.data.name);
+          A.render(true);
+        });
       }
     });
   });
@@ -869,10 +896,11 @@
         '</div>',
       okText: '立即打包保存',
       onOk: function () {
-        const res = API.instances.saveImage(ins.id, A.formVal('imgName'), A.formVal('imgTags'), A.formVal('imgDesc'));
-        if (!res.ok) { A.toast(res.error, true); return false; }
-        A.toast('已保存至「我的镜像」：' + res.data.name);
-        A.render(true);
+        return Promise.resolve(API.instances.saveImage(ins.id, A.formVal('imgName'), A.formVal('imgTags'), A.formVal('imgDesc'))).then(function (res) {
+          if (!res || !res.ok) { A.toast((res && res.error) || '保存失败', true); return false; }
+          A.toast('已保存至「我的镜像」：' + res.data.name);
+          A.render(true);
+        });
       }
     });
   });
@@ -896,16 +924,17 @@
         const name = A.formVal('dName');
         const uri = A.formVal('dUri');
         if (!name || !uri) { A.toast('请填写镜像名称与 Docker 镜像地址', true); return false; }
-        const res = API.images.importDocker({
+        return Promise.resolve(API.images.importDocker({
           name: name, docker_uri: uri, cuda: A.formVal('dCuda') || '12.4',
           min_vram: Number(A.formVal('dVram')) || 24, ports: A.formVal('dPorts'), desc: A.formVal('dDesc')
+        })).then(function (res) {
+          if (!res || !res.ok) { A.toast((res && res.error) || '导入失败', true); return false; }
+          cfg.imgType = '03';
+          cfg.imageId = res.data.id;
+          viewState.imgTab = '03';
+          A.toast('Docker 镜像已导入并加入「我的镜像」');
+          A.render(true);
         });
-        if (!res.ok) { A.toast(res.error, true); return false; }
-        cfg.imgType = '03';
-        cfg.imageId = res.data.id;
-        viewState.imgTab = '03';
-        A.toast('Docker 镜像已导入并加入「我的镜像」');
-        A.render(true);
       }
     });
   });
@@ -921,9 +950,10 @@
       okText: '保存修改',
       onOk: function () {
         const n = A.formVal('eName'); if (!n) { A.toast('名称不能为空', true); return false; }
-        const res = API.images.updateCustom(im.id, { name: n, desc: A.formVal('eDesc') });
-        if (!res.ok) { A.toast(res.error, true); return false; }
-        A.toast('镜像信息已更新'); A.render(true);
+        return Promise.resolve(API.images.updateCustom(im.id, { name: n, desc: A.formVal('eDesc') })).then(function (res) {
+          if (!res || !res.ok) { A.toast((res && res.error) || '更新失败', true); return false; }
+          A.toast('镜像信息已更新'); A.render(true);
+        });
       }
     });
   });
@@ -935,9 +965,11 @@
       body: '<div class="alert warn">' + I('alert') + '<span>确定要删除私有镜像 <b>' + esc(im.name) + '</b> 吗？删除后无法恢复（不影响已使用该镜像创建的运行实例）。</span></div>',
       okText: '确认删除',
       onOk: function () {
-        API.images.removeCustom(d.id);
-        A.toast('已删除私有镜像');
-        A.render(true);
+        return Promise.resolve(API.images.removeCustom(d.id)).then(function (res) {
+          if (!res || !res.ok) { A.toast((res && res.error) || '删除失败', true); return false; }
+          A.toast('已删除私有镜像');
+          A.render(true);
+        });
       }
     });
   });
@@ -951,10 +983,11 @@
         A.field('增加容量（GB）', 'addGb', '100', { type: 'select', options: ['50', '100', '200', '500', '1000'] }),
       okText: '支付并立即扩容',
       onOk: function () {
-        const res = API.instances.expandDisk(ins.id, Number(A.formVal('addGb')) || 100);
-        if (!res.ok) { A.toast(res.error, true); return false; }
-        A.toast('扩容成功！数据盘已增至 ' + res.data.disk_data + 'GB（扣费 ' + A.money(res.data.fee) + '）');
-        A.render(true);
+        return Promise.resolve(API.instances.expandDisk(ins.id, Number(A.formVal('addGb')) || 100)).then(function (res) {
+          if (!res || !res.ok) { A.toast((res && res.error) || '扩容失败', true); return false; }
+          A.toast('扩容成功！数据盘已增至 ' + res.data.disk_data + 'GB（扣费 ' + A.money(res.data.fee) + '）');
+          A.render(true);
+        });
       }
     });
   });
@@ -983,10 +1016,11 @@
         '</div>',
       okText: '确认支付并生效',
       onOk: function () {
-        const res = API.instances.renew(ins.id, A.formVal('planType') || 'monthly', Number(A.formVal('planQty')) || 1);
-        if (!res.ok) { A.toast(res.error, true); return false; }
-        A.toast('操作成功！实例已切换为' + res.data.billing_label + '，到期时间 ' + res.data.expire_at);
-        A.render(true);
+        return Promise.resolve(API.instances.renew(ins.id, A.formVal('planType') || 'monthly', Number(A.formVal('planQty')) || 1)).then(function (res) {
+          if (!res || !res.ok) { A.toast((res && res.error) || '续费失败', true); return false; }
+          A.toast('操作成功！实例已切换为' + res.data.billing_label + '，到期时间 ' + res.data.expire_at);
+          A.render(true);
+        });
       }
     });
   });
@@ -1002,10 +1036,11 @@
         '<div class="kv"><span>当前计费</span><b>' + esc(ins.billing_label) + '</b></div><div class="kv"><span>预计退还余额</span><b style="color:var(--green)">' + (refund > 0 ? A.money(refund) + '（包期剩余折算）' : '按量停止计费') + '</b></div></div>',
       okText: '确认彻底释放',
       onOk: function () {
-        const res = API.instances.release(ins.id);
-        if (!res.ok) { A.toast(res.error, true); return false; }
-        A.toast('实例 ' + res.data.name + ' 已释放' + (res.data.refund > 0 ? '，退回 ' + A.money(res.data.refund) : ''));
-        A.render(true);
+        return Promise.resolve(API.instances.release(ins.id)).then(function (res) {
+          if (!res || !res.ok) { A.toast((res && res.error) || '释放失败', true); return false; }
+          A.toast('实例 ' + res.data.name + ' 已释放' + (res.data.refund > 0 ? '，退回 ' + A.money(res.data.refund) : ''));
+          A.render(true);
+        });
       }
     });
   });
@@ -1051,8 +1086,15 @@
     });
   });
 
-  /* 交互式 Web Terminal */
+  /* 交互式 Web Terminal（HttpAdapter 下自动启用真实 WebSocket /api/v1/instances/{id}/terminal） */
   let activeTermInstId = null;
+  let activeTermWs = null;
+  function closeTermWs() {
+    if (activeTermWs) {
+      try { activeTermWs.close(); } catch (e) { }
+      activeTermWs = null;
+    }
+  }
   function runTermCommand(ins, rawCmd) {
     const cmd = (rawCmd || '').trim();
     if (!cmd) return '';
@@ -1092,6 +1134,10 @@
     const ins = findInst(activeTermInstId); if (!ins) return;
     const outEl = document.getElementById('term-out');
     if (!outEl) return;
+    if (activeTermWs && activeTermWs.readyState === WebSocket.OPEN) {
+      activeTermWs.send(JSON.stringify({ cmd: cmd }));
+      return;
+    }
     if (cmd.trim() === 'clear') { outEl.textContent = ''; return; }
     const res = runTermCommand(ins, cmd);
     outEl.textContent += '\nroot@' + ins.name + ':~# ' + cmd + '\n' + res + '\n';
@@ -1100,14 +1146,18 @@
 
   act('inst-terminal', function (el, d) {
     const ins = findInst(d.id); if (!ins) return;
+    closeTermWs();
     activeTermInstId = ins.id;
-    const initLog = 'Welcome to 智算云创AICloud GPU Container (' + ins.image_name + ')\n' +
-      'Instance: ' + ins.id + ' | Region: ' + ins.region + ' | Mode: ' + ins.status + '\n' +
-      'Type "help" or click a quick command chip above.\n\n' +
-      'root@' + ins.name + ':~# nvidia-smi\n' + runTermCommand(ins, 'nvidia-smi') + '\n';
+    const useWs = API.config.driver === 'http' && typeof WebSocket === 'function' && API.getToken();
+    const initLog = useWs
+      ? '正在通过 WebSocket 连接后端终端 /api/v1/instances/' + ins.id + '/terminal …\n'
+      : 'Welcome to 智算云创AICloud GPU Container (' + ins.image_name + ')\n' +
+        'Instance: ' + ins.id + ' | Region: ' + ins.region + ' | Mode: ' + ins.status + '\n' +
+        'Type "help" or click a quick command chip above.\n\n' +
+        'root@' + ins.name + ':~# nvidia-smi\n' + runTermCommand(ins, 'nvidia-smi') + '\n';
 
     A.modal({
-      title: 'Web Terminal · ' + ins.name,
+      title: 'Web Terminal · ' + ins.name + (useWs ? ' (WS Live)' : ''),
       wide: true,
       body: '<div class="term-quick-cmds">' + ['nvidia-smi', 'df -h', 'free -h', 'ls -la', 'pip list', 'uptime', 'help', 'clear'].map(function (c) {
         return '<button type="button" class="term-cmd-chip" data-action="term-quick" data-cmd="' + c + '">' + c + '</button>';
@@ -1121,6 +1171,25 @@
     });
     setTimeout(function () {
       const inp = document.getElementById('term-in');
+      const outEl = document.getElementById('term-out');
+      if (useWs && outEl) {
+        try {
+          const ws = new WebSocket(API.instances.terminalWsUrl(ins.id));
+          activeTermWs = ws;
+          ws.onopen = function () { outEl.textContent = ''; };
+          ws.onmessage = function (ev) {
+            try {
+              const msg = JSON.parse(ev.data);
+              if (msg.type === 'clear') outEl.textContent = '';
+              else if (msg.data) { outEl.textContent += msg.data; outEl.scrollTop = outEl.scrollHeight; }
+            } catch (e) { }
+          };
+          ws.onerror = function () {
+            outEl.textContent += '\n[WebSocket 连接异常，已自动回退至本地模拟终端]\n';
+            activeTermWs = null;
+          };
+        } catch (e) { activeTermWs = null; }
+      }
       if (inp) {
         inp.focus();
         inp.addEventListener('keydown', function (ev) {
@@ -1160,10 +1229,11 @@
       body: renderBody(),
       okText: '添加端口映射',
       onOk: function () {
-        const res = API.instances.addPort(ins.id, A.formVal('newPort'), A.formVal('newPortName'));
-        if (!res.ok) { A.toast(res.error, true); return false; }
-        A.toast('已暴露端口 ' + res.data.port + '（' + res.data.name + '）');
-        A.render(true);
+        return Promise.resolve(API.instances.addPort(ins.id, A.formVal('newPort'), A.formVal('newPortName'))).then(function (res) {
+          if (!res || !res.ok) { A.toast((res && res.error) || '添加端口失败', true); return false; }
+          A.toast('已暴露端口 ' + res.data.port + '（' + res.data.name + '）');
+          A.render(true);
+        });
       }
     });
   });

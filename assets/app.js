@@ -690,7 +690,22 @@
     e.preventDefault();
     if (name === 'close-modal') { closeModal(); return; }
     if (name === 'modal-ok') {
-      if (modalOk) { const keep = modalOk(); if (keep === false) return; }
+      if (modalOk) {
+        const keep = modalOk();
+        if (keep === false) return;
+        if (keep && typeof keep.then === 'function') {
+          el.disabled = true;
+          keep.then(function (val) {
+            el.disabled = false;
+            if (val !== false) closeModal();
+          }, function (err) {
+            el.disabled = false;
+            console.error(err);
+            toast('操作失败：' + (err && err.message ? err.message : '网络异常'), true);
+          });
+          return;
+        }
+      }
       closeModal(); return;
     }
     const fn = ACTIONS[name];
@@ -744,6 +759,7 @@
   });
   action('logout', function () {
     Store.state.ui.mobileNav = false;
+    if (window.AIYC_API && window.AIYC_API.auth) window.AIYC_API.auth.clearToken();
     Store.logout();
     render();
     toast('已退出登录');

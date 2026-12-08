@@ -166,7 +166,7 @@
       A.kpiGrid([
         { label: '有效 API Key', value: activeKeys.length + ' / ' + keys.length, foot: '支持细粒度 Scope 授权', icon: 'key' },
         { label: 'REST API 基址', value: '/api/v1', foot: 'HTTPS · JSON · 幂等键', icon: 'route' },
-        { label: '当前驱动模式', value: API.config.driver === 'mock' ? 'MockAdapter' : 'HttpAdapter', foot: '阶段 2 一键切真实后端', icon: 'plug' },
+        { label: '当前驱动模式', value: API.config.driver === 'http' ? 'HttpAdapter (在线)' : 'MockAdapter (离线)', foot: API.config.backendInfo ? ('FastAPI · ' + String(API.config.backendInfo.compute_driver || 'sim').toUpperCase() + ' · ' + String(API.config.backendInfo.database || 'sqlite')) : '启动后端后自动升级', icon: 'plug' },
         { label: 'CLI 输出格式', value: 'table / json', foot: '兼容 Shell 与 AI Agent', icon: 'terminal' }
       ]) +
       '<div class="panel"><div class="panel-head"><h4 class="h4">个人访问令牌（Personal Access Tokens）</h4><span class="small muted">用于 aiyc CLI 登录与自动化脚本调用</span></div><div class="panel-body flush">' +
@@ -356,22 +356,23 @@
       onOk: function () {
         const name = A.formVal('patName');
         const scopes = A.formVal('patScopes');
-        const res = window.AIYC_API.apiKeys.create(name, scopes);
-        if (!res.ok) { A.toast(res.error || '创建失败', true); return false; }
-        A.render(true);
-        setTimeout(function () {
-          A.modal({
-            title: 'API Key 已生成 · 请立即复制保存',
-            wide: true,
-            body: '<div class="alert ok">' + I('checkCircle') + '<span>令牌 <b>' + esc(res.data.name) + '</b> 已创建成功！以下完整密钥仅展示一次：</span></div>' +
-              '<div class="cli-preview-box mb16"><code>' + esc(res.plainToken) + '</code>' +
-              '<button type="button" class="btn btn-primary btn-sm" style="height:28px;flex:none" data-action="copy" data-text="' + esc(res.plainToken) + '">' + I('copy', 13) + '复制密钥</button></div>' +
-              '<div class="small muted mb8">在终端中一键登录 aiyc CLI：</div>' +
-              '<div class="cli-preview-box"><code>$ aiyc login --token ' + esc(res.plainToken) + '</code>' +
-              '<button type="button" class="btn btn-soft btn-sm" style="height:26px;flex:none" data-action="copy" data-text="' + esc('aiyc login --token ' + res.plainToken) + '">' + I('copy', 13) + '复制登录命令</button></div>',
-            okText: null, cancelText: '我已保存，关闭'
-          });
-        }, 40);
+        return Promise.resolve(window.AIYC_API.apiKeys.create(name, scopes)).then(function (res) {
+          if (!res || !res.ok) { A.toast((res && res.error) || '创建失败', true); return false; }
+          A.render(true);
+          setTimeout(function () {
+            A.modal({
+              title: 'API Key 已生成 · 请立即复制保存',
+              wide: true,
+              body: '<div class="alert ok">' + I('checkCircle') + '<span>令牌 <b>' + esc(res.data.name) + '</b> 已创建成功！以下完整密钥仅展示一次：</span></div>' +
+                '<div class="cli-preview-box mb16"><code>' + esc(res.plainToken) + '</code>' +
+                '<button type="button" class="btn btn-primary btn-sm" style="height:28px;flex:none" data-action="copy" data-text="' + esc(res.plainToken) + '">' + I('copy', 13) + '复制密钥</button></div>' +
+                '<div class="small muted mb8">在终端中一键登录 aiyc CLI：</div>' +
+                '<div class="cli-preview-box"><code>$ aiyc login --token ' + esc(res.plainToken) + '</code>' +
+                '<button type="button" class="btn btn-soft btn-sm" style="height:26px;flex:none" data-action="copy" data-text="' + esc('aiyc login --token ' + res.plainToken) + '">' + I('copy', 13) + '复制登录命令</button></div>',
+              okText: null, cancelText: '我已保存，关闭'
+            });
+          }, 40);
+        });
       }
     });
   });
@@ -384,10 +385,11 @@
       body: '<div class="alert warn">' + I('alert') + '<span>确定要立即吊销令牌 <b>' + esc(k.name) + '</b>（<code>' + esc(k.prefix) + '</code>）吗？吊销后使用该令牌的 CLI 与脚本将立即收到 401 拒绝访问。</span></div>',
       okText: '确认吊销',
       onOk: function () {
-        const res = window.AIYC_API.apiKeys.revoke(d.id);
-        if (!res.ok) { A.toast(res.error, true); return false; }
-        A.toast('已吊销令牌：' + k.name);
-        A.render(true);
+        return Promise.resolve(window.AIYC_API.apiKeys.revoke(d.id)).then(function (res) {
+          if (!res || !res.ok) { A.toast((res && res.error) || '吊销失败', true); return false; }
+          A.toast('已吊销令牌：' + k.name);
+          A.render(true);
+        });
       }
     });
   });
