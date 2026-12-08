@@ -253,6 +253,11 @@
     { id: 'inv_01', user_id: 'u_1001', title: '个人 / 张启明', type: '增值税电子普通发票', amount: 2000.00, status: '已开具', created_at: '2026-12-05 15:02' }
   ];
 
+  /* 开发者 API Key (PAT，供未来 aiyc CLI 与自动化脚本调用 /api/v1/*) */
+  S.apiKeys = [
+    { id: 'pat_01', user_id: 'u_1001', name: '本地开发机 CLI 令牌', prefix: 'aiyc_pat_live_••••••••9a2f', scopes: 'gpu:read gpu:write image:write wallet:read', created_at: '2026-12-05 18:10:00', last_used: '2026-12-06 16:32', status: '有效' }
+  ];
+
   /* 容器实例（完整可启停、无卡开机、更换镜像、保存镜像、扩容、续费、释放） */
   S.gpuInstances = [
     {

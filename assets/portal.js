@@ -167,7 +167,73 @@
     return { html: html, title: 'AI大模型' };
   });
 
-  /* /gpu 路由已由 gpu-console.js 升级为 BuddyGPU 风格直接自助算力选配控制台 */
+  /* ==================== AI算力（统一门户介绍页 · 方案 A：平滑衔接自助控制台） ==================== */
+  let gpuPortalBilling = 'hourly';
+  act('portal-gpu-billing', function (el, d) { gpuPortalBilling = d.val || 'hourly'; A.render(true); });
+
+  reg('/gpu', function () {
+    const s = st();
+    const unitMap = { hourly: '时', daily: '天', weekly: '周', monthly: '月' };
+    const priceOf = function (p) {
+      if (gpuPortalBilling === 'daily') return p.price_day;
+      if (gpuPortalBilling === 'weekly') return p.price_week;
+      if (gpuPortalBilling === 'monthly') return p.price_month;
+      return p.price_hour;
+    };
+    const hotApps = (s.gpuImages || []).filter(function (im) { return im.imgType === '02' || im.id === 'IMGODFT2026112600000000000000019'; }).slice(0, 4);
+
+    const html = '<section class="section"><div class="container">' +
+      businessDetailStart('c_02', 'cpu') +
+      '<div class="grow"><span class="eyebrow">SELF-SERVICE GPU CLOUD</span><h1 class="h2 mt6">AI算力</h1>' +
+      '<p class="muted mt6">自建 K8s 容器化 GPU 算力集群 · 按量计费 / 包日 / 包周 / 包月自由选配，秒级创建实例并直连终端</p></div>' +
+      '<div class="row wrap" style="gap:8px"><a class="btn btn-primary" href="#/console/create">' + I('zap', 16) + '立即选配租用</a>' +
+      '<a class="btn btn-outline" href="#/console/instances">' + I('server', 16) + '管理我的实例</a></div></div>' +
+
+      '<div class="mt32">' +
+        '<div class="row between wrap mb16" style="gap:12px"><div><span class="eyebrow">四档灵活计费</span><h2 class="h2">GPU 算力规格与实时余卡</h2></div>' +
+        '<div class="chip-row">' + [
+          ['hourly', '按量计费'], ['daily', '包日 · 8.4折'], ['weekly', '包周 · 7.5折'], ['monthly', '包月 · 6.5折']
+        ].map(function (b) {
+          return '<button type="button" class="chip-btn' + (gpuPortalBilling === b[0] ? ' active' : '') + '" data-action="portal-gpu-billing" data-val="' + b[0] + '">' + b[1] + '</button>';
+        }).join('') + '</div></div>' +
+        '<div class="grid g3">' + (s.gpuProducts || []).slice(0, 6).map(function (p) {
+          const pv = priceOf(p);
+          return '<div class="home-gpu-card">' +
+            '<div><div class="row between"><b style="font-size:15.5px">' + esc(p.name) + '</b>' + A.pill(p.stock > 0 ? '空闲 ' + p.stock + ' 卡' : '暂售罄', p.stock > 0 ? 'green' : 'orange') + '</div>' +
+            '<div class="tiny muted mt6">' + esc(p.region) + ' · ' + esc(p.interconnect || 'PCIe 4.0') + '</div>' +
+            '<div class="spec-list mt16">' +
+              '<div><span>显存 / 多卡扩展</span><b>' + esc(p.vram) + ' · 最高 ' + (p.max_gpus || 8) + ' 卡</b></div>' +
+              '<div><span>单卡 CPU / 内存</span><b>' + esc(p.cpu) + ' / ' + esc(p.memory) + '</b></div>' +
+              '<div><span>网络 / 适用场景</span><b>' + esc(p.bandwidth) + ' · ' + esc(p.tag) + '</b></div>' +
+            '</div></div>' +
+            '<div class="price-line"><div><div class="price num">¥' + Number(pv).toLocaleString('zh-CN', { minimumFractionDigits: pv % 1 ? 2 : 0, maximumFractionDigits: 2 }) + '<small> / 卡' + unitMap[gpuPortalBilling] + '</small></div></div>' +
+            '<a class="btn btn-soft btn-sm" href="#/console/create?gpu=' + encodeURIComponent(p.id) + '&billing=' + encodeURIComponent(gpuPortalBilling) + '">前往控制台选配 →</a></div>' +
+          '</div>';
+        }).join('') + '</div>' +
+      '</div>' +
+
+      '<div class="mt32">' + A.sectionHead('镜像生态', '热门 AI 镜像一键部署', '支持官方基础镜像、社区应用镜像与私有 Docker 快照，点击即可携带镜像进入算力控制台。') +
+        '<div class="grid g4">' + hotApps.map(function (im) {
+          return '<a class="tile" href="#/console/create?img=' + encodeURIComponent(im.id) + '&imgType=' + encodeURIComponent(im.imgType) + '">' +
+            '<div class="row between">' + A.pill('CUDA ' + im.cuda, 'blue') + '<span class="tiny muted">' + im.size_gb + 'GB</span></div>' +
+            '<h4 class="h4">' + esc(im.name) + '</h4><p>' + esc(im.desc) + '</p>' +
+            '<span class="tile-link">预选镜像创建实例' + I('chevron', 14) + '</span></a>';
+        }).join('') + '</div>' +
+      '</div>' +
+
+      '<div class="mt32">' + A.sectionHead('平台底座', '开箱即用的云算力体验') +
+        '<div class="grid g4">' + [
+          ['zap', '四档计费随时切换', '按量随开随停、包日/包周/包月最高 6.5 折，关机免收 GPU 费'],
+          ['terminal', 'Web Terminal + CLI', '内置网页终端、JupyterLab、SSH，并支持未来 aiyc CLI 自动化调度'],
+          ['layers', 'Harbor 私有镜像仓', '支持一键将实例打包为私有镜像或导入自定义 Docker 仓库镜像'],
+          ['database', 'NVMe + 共享云盘', '本地高速盘数据关机保留，支持挂载跨实例 /mnt/shared 共享存储']
+        ].map(function (x) {
+          return '<div class="tile"><span class="icon-box">' + I(x[0], 20) + '</span><h4 class="h4">' + x[1] + '</h4><p>' + x[2] + '</p></div>';
+        }).join('') + '</div>' +
+      '</div>' +
+    '</div></section>';
+    return { html: html, title: 'AI算力' };
+  });
 
   /* ==================== AI智能体开发 ==================== */
   reg('/agents', function () {

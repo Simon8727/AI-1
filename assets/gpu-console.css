@@ -101,6 +101,7 @@
   color: #fff;
   font-size: 13.5px;
   font-weight: 750;
+  white-space: nowrap;
   box-shadow: 0 6px 16px rgba(35, 91, 144, .24);
   transition: transform .15s ease, filter .15s ease;
 }
@@ -890,6 +891,109 @@
 .voucher-card.used {
   opacity: .58;
   border-left-color: var(--muted-2);
+}
+
+/* 控制台与管理后台顶栏上下文条（替代与侧边栏重复的双重导航） */
+.topbar-context {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding-inline-start: 8px;
+}
+.topbar-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.topbar-back:hover {
+  border-color: var(--blue);
+  color: var(--blue);
+  background: var(--blue-050);
+}
+.topbar-sep {
+  color: var(--muted-2);
+  font-size: 13px;
+}
+.topbar-loc {
+  font-size: 13.5px;
+  font-weight: 750;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar.is-admin .topbar-loc { color: #eef2ff; }
+.topbar.is-admin .topbar-sep { color: #64748b; }
+
+/* CLI 命令条与实例二级操作分层 */
+.cli-preview-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #0b1220;
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  border: 1px solid #1e293b;
+  overflow-x: auto;
+}
+.cli-preview-box code {
+  white-space: nowrap;
+  color: #7dd3fc;
+}
+.inst-ops-secondary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 18px;
+  background: var(--surface);
+  border-top: 1px dashed var(--line-2);
+  flex-wrap: wrap;
+}
+.inst-ops-secondary .btn-ghost {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.inst-ops-secondary .btn-ghost:hover {
+  color: var(--blue);
+  background: var(--blue-050);
+}
+
+@media (max-width: 1040px) {
+  .topbar-context { display: none; }
+}
+@media (max-width: 940px) {
+  .sidebar {
+    align-items: center;
+  }
+  .side-cta {
+    width: auto;
+    flex: none;
+    height: 36px;
+    padding: 0 14px;
+    margin: 0 6px 0 0;
+    font-size: 13px;
+  }
+  .side-admin-banner {
+    display: none;
+  }
 }
 
 /* ---------- 管理员后台视觉强区分 (ADMIN / HUB 专属皮肤) ---------- */

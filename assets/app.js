@@ -154,6 +154,7 @@
       if (!parsed.vouchers) parsed.vouchers = JSON.parse(JSON.stringify(window.SEED.vouchers || []));
       if (!parsed.walletTransactions) parsed.walletTransactions = JSON.parse(JSON.stringify(window.SEED.walletTransactions || []));
       if (!parsed.invoices) parsed.invoices = JSON.parse(JSON.stringify(window.SEED.invoices || []));
+      if (!parsed.apiKeys) parsed.apiKeys = JSON.parse(JSON.stringify(window.SEED.apiKeys || []));
       this.state = parsed;
       memory = parsed;
       if (updateSavedBrand(parsed)) this.save();
@@ -342,7 +343,13 @@
     return el ? el.value.trim() : '';
   }
   function pageHead(title, desc, actions) {
-    return '<div class="page-head"><div><div class="crumb"><a href="#/">首页</a> / ' + esc(title) + '</div>' +
+    const p = currentPath();
+    const lay = layoutOf(p);
+    let rootLink = '<a href="#/">首页</a>';
+    if (lay === 'console') rootLink = p === '/console' ? '<span>控制台</span>' : '<a href="#/console">控制台总览</a>';
+    else if (lay === 'admin') rootLink = p === '/admin' ? '<span>管理后台</span>' : '<a href="#/admin">运营看板</a>';
+    else if (lay === 'hub') rootLink = '<a href="#/admin">运营看板</a> / <a href="#/hub">接入中心</a>';
+    return '<div class="page-head"><div><div class="crumb">' + rootLink + ' / ' + esc(title) + '</div>' +
       '<h1>' + esc(title) + '</h1>' + (desc ? '<p>' + esc(desc) + '</p>' : '') + '</div>' +
       '<div class="row wrap">' + (actions || []).join('') + '</div></div>';
   }
@@ -381,17 +388,17 @@
     console: [
       { group: '云算力控制台', items: [
         { label: '控制台总览', href: '#/console', icon: 'gauge' },
-        { label: '算力市场 / 租用', href: '#/console/create', icon: 'cpu' },
+        { label: '算力市场', href: '#/console/create', icon: 'cpu' },
         { label: '容器实例', href: '#/console/instances', icon: 'server', instBadge: true },
         { label: '镜像中心', href: '#/console/images', icon: 'layers' },
-        { label: '费用与钱包', href: '#/console/billing', icon: 'wallet' }
+        { label: '费用与账单', href: '#/console/billing', icon: 'wallet' }
       ]},
-      { group: '平台业务', items: [
+      { group: '其他业务', items: [
         { label: '我的大模型服务', href: '#/console/models', icon: 'cube' },
-        { label: '我的业务项目', href: '#/console/projects', icon: 'briefcase' },
-        { label: '全部订单', href: '#/console/orders', icon: 'receipt' }
+        { label: '我的业务项目', href: '#/console/projects', icon: 'briefcase' }
       ]},
-      { group: '账户设置', items: [
+      { group: '开发者与账户', items: [
+        { label: 'API Key 与 CLI', href: '#/console/api-keys', icon: 'terminal' },
         { label: '我的账户', href: '#/console/profile', icon: 'user' },
         { label: '我的消息', href: '#/console/messages', icon: 'bell', badge: true },
         { label: '安全中心', href: '#/console/security', icon: 'shield' }
@@ -439,7 +446,7 @@
     return icon(dark ? 'sun' : 'moon', 17) + '<span>' + (dark ? '日间' : '夜间') + '</span>';
   }
 
-  function topbar(activeHref, layout) {
+  function topbar(activeHref, layout, pageTitle) {
     const me = Store.me();
     const isAdminUser = Store.isAdmin();
     const isPortal = layout === 'portal' || layout === 'auth';
@@ -447,43 +454,37 @@
     const dark = Store.state.ui.homeTheme === 'dark';
     const mobileNavOpen = Store.state.ui.mobileNav;
 
-    let items;
+    /* 单一职责导航：仅官网门户在顶栏展示 6 个一级业务入口；控制台与管理后台由左侧栏专职导航，顶栏仅展示上下文与全局工具 */
+    let centerNav = '';
+    let mobileLinks = '';
     if (isPortal) {
-      items = NAV.portal;
+      const links = NAV.portal.map(function (n) {
+        const active = activeHref === n.href;
+        return '<a class="nav-link' + (active ? ' active' : '') + '" href="' + n.href + '"' +
+          (active ? ' aria-current="page"' : '') + '>' + esc(n.label) + '</a>';
+      }).join('');
+      centerNav = '<nav class="nav" aria-label="主导航">' + links + '</nav>';
+      mobileLinks = links;
     } else if (isAdminLayout) {
-      items = [
-        { label: '运营看板', href: '#/admin' },
-        { label: 'K8s 算力节点', href: '#/admin/gpu' },
-        { label: '订单与资金', href: '#/admin/orders' },
-        { label: '集群接入中心', href: '#/hub' },
-        { label: '安全审计', href: '#/admin/audit' }
-      ];
+      centerNav = '<div class="topbar-context">' +
+        '<span class="admin-mode-pill">' + icon('shield', 13) + 'ADMIN 管理端</span>' +
+        '<span class="topbar-sep">/</span>' +
+        '<span class="topbar-loc">' + esc(pageTitle || (layout === 'hub' ? '集群与系统接入中心' : '运营看板')) + '</span>' +
+      '</div>';
+      mobileLinks = '<a class="nav-link" href="#/admin">运营看板</a><a class="nav-link" href="#/admin/gpu">K8s 算力节点</a><a class="nav-link" href="#/hub">集群接入中心</a>';
     } else {
-      /* 普通用户算力控制台：绝对不暴露任何管理后台或接入中心入口 */
-      items = [
-        { label: '官网首页', href: '#/' },
-        { label: '控制台总览', href: '#/console' },
-        { label: '算力市场', href: '#/console/create' },
-        { label: '容器实例', href: '#/console/instances' },
-        { label: '镜像中心', href: '#/console/images' },
-        { label: '费用钱包', href: '#/console/billing' }
-      ];
+      centerNav = '<div class="topbar-context">' +
+        '<a class="topbar-back" href="#/">' + icon('arrowLeft', 14) + '返回官网</a>' +
+        '<span class="topbar-sep">/</span>' +
+        '<span class="topbar-loc">' + esc(pageTitle || '云算力控制台') + '</span>' +
+      '</div>';
+      mobileLinks = '<a class="nav-link" href="#/">返回官网</a><a class="nav-link" href="#/console">控制台总览</a><a class="nav-link" href="#/console/create">算力市场</a><a class="nav-link" href="#/console/instances">容器实例</a><a class="nav-link" href="#/console/images">镜像中心</a><a class="nav-link" href="#/console/billing">费用与账单</a><a class="nav-link" href="#/console/api-keys">API Key 与 CLI</a>';
     }
-
-    const links = items.map(function (n) {
-      const active = activeHref === n.href ||
-        (n.href === '#/console/create' && (activeHref === '#/gpu' || activeHref === '#/gpu/select' || activeHref === '#/pgpu-console/instances/select')) ||
-        (n.href === '#/console/instances' && activeHref === '#/console/gpu') ||
-        (n.href === '#/hub' && activeHref.indexOf('#/hub') === 0);
-      return '<a class="nav-link' + (active ? ' active' : '') + '" href="' + n.href + '"' +
-        (active ? ' aria-current="page"' : '') + '>' + esc(n.label) + '</a>';
-    }).join('');
 
     let actions;
     if (me) {
       if (isAdminLayout) {
         actions =
-          '<span class="admin-mode-pill">' + icon('shield', 13) + 'ADMIN 管理端</span>' +
           '<a class="btn btn-outline btn-sm top-create-btn" style="background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.24);color:#fff" href="#/console/instances">' + icon('external', 14) + '预览用户端</a>' +
           '<a class="user-chip" href="#/admin"><span class="avatar" style="background:linear-gradient(135deg,#6366f1,#8b5cf6)">管</span><span>' + esc(me.realname) + '</span></a>' +
           '<button class="icon-btn account-logout" data-action="logout" aria-label="退出登录">' + icon('logout', 16) + '</button>';
@@ -494,6 +495,7 @@
           '<a class="user-chip" href="#/console"><span class="avatar">' + esc(me.realname.slice(0, 1)) + '</span><span>' + esc(me.realname) + '</span></a>' +
           '<button class="icon-btn account-logout" data-action="logout" aria-label="退出登录">' + icon('logout', 16) + '</button>';
       } else {
+        /* 控制台顶栏：余额与充值胶囊为全站唯一常驻充值入口；不再重复放置创建实例按钮 */
         const w = Store.wallet(me.id);
         actions =
           (isAdminUser ? '<a class="admin-switch-btn" href="#/admin">' + icon('shield', 14) + '返回管理后台</a>' : '') +
@@ -502,8 +504,7 @@
             '<a class="wallet-chip-amt" href="#/console/billing">' + money(w.balance) + '</a>' +
             '<button type="button" class="wallet-chip-btn" data-action="open-recharge">充值</button>' +
           '</div>' +
-          '<a class="btn btn-primary btn-sm top-create-btn" href="#/console/create">' + icon('plus', 14) + '创建实例</a>' +
-          '<a class="user-chip" href="#/console"><span class="avatar">' + esc(me.realname.slice(0, 1)) + '</span><span>' + esc(me.realname) + '</span></a>' +
+          '<a class="user-chip" href="#/console/profile"><span class="avatar">' + esc(me.realname.slice(0, 1)) + '</span><span>' + esc(me.realname) + '</span></a>' +
           '<button class="icon-btn account-logout" data-action="logout" aria-label="退出登录">' + icon('logout', 16) + '</button>';
       }
     } else {
@@ -513,16 +514,16 @@
     const theme = '<button type="button" class="theme-toggle" data-action="site-theme" aria-label="切换夜间主题" aria-pressed="' + dark + '">' + themeButtonContent(dark) + '</button>';
     const mobileAccount = me
       ? (isAdminUser ? '<a class="nav-link" href="#/admin">进入平台管理后台 (ADMIN)</a>' : '') +
-        '<a class="nav-link" href="#/console/instances">进入算力控制台</a><a class="nav-link" href="#/console/billing">钱包充值</a><button type="button" class="nav-link" data-action="logout">退出登录</button>'
+        '<button type="button" class="nav-link" data-action="logout">退出登录</button>'
       : '<a class="nav-link" href="#/login">登录</a><a class="nav-link" href="#/register">注册</a>';
     const subTitle = isAdminLayout ? '平台运营与 K8s 算力管理后台' : (isPortal ? 'AI资源与服务综合门户' : '自助 GPU 云算力控制台');
 
     return '<header class="topbar' + (isAdminLayout ? ' is-admin' : '') + '"><div class="topbar-inner">' +
-      '<a class="brand" href="' + (isAdminLayout ? '#/admin' : '#/') + '"><span class="brand-mark">' + (isAdminLayout ? icon('shield', 20) : logoMark(20)) + '</span><span><span class="brand-name">智算云创AICloud</span><span class="brand-sub" style="display:block">' + subTitle + '</span></span></a>' +
-      '<nav class="nav" aria-label="主导航">' + links + '</nav>' +
+      '<a class="brand" href="' + (isAdminLayout ? '#/admin' : (isPortal ? '#/' : '#/console')) + '"><span class="brand-mark">' + (isAdminLayout ? icon('shield', 20) : logoMark(20)) + '</span><span><span class="brand-name">智算云创AICloud</span><span class="brand-sub" style="display:block">' + subTitle + '</span></span></a>' +
+      centerNav +
       '<div class="top-actions">' + theme + actions + '</div>' +
       '<button type="button" class="menu-toggle" data-action="nav-toggle" aria-label="导航菜单" aria-controls="mobile-nav" aria-expanded="' + mobileNavOpen + '">' + icon('menu', 19) + '</button></div>' +
-      '<nav class="mobile-nav' + (mobileNavOpen ? ' open' : '') + '" id="mobile-nav" aria-label="移动导航">' + links + mobileAccount + '</nav></header>';
+      '<nav class="mobile-nav' + (mobileNavOpen ? ' open' : '') + '" id="mobile-nav" aria-label="移动导航">' + mobileLinks + mobileAccount + '</nav></header>';
   }
 
   function sidebar(layout, activeHref) {
@@ -531,11 +532,8 @@
     const isAdminLayout = layout === 'admin' || layout === 'hub';
     let topExtras = '';
     if (layout === 'console') {
-      const w = me ? Store.wallet(me.id) : null;
-      topExtras = '<a class="side-cta" href="#/console/create">' + icon('zap', 16) + '创建 GPU 实例</a>' +
-        (w ? '<div class="side-wallet-box"><div class="tiny muted">账户可用余额</div>' +
-          '<div class="side-wallet-row"><span class="side-wallet-val">' + money(w.balance) + '</span>' +
-          '<button type="button" class="btn btn-soft btn-sm" style="height:26px;padding:0 9px;font-size:11.5px" data-action="open-recharge">充值</button></div></div>' : '');
+      /* 侧边栏顶部为全站唯一的「创建 GPU 实例」主按钮，移除重复余额卡片 */
+      topExtras = '<a class="side-cta" href="#/console/create">' + icon('zap', 16) + '创建 GPU 实例</a>';
     } else if (isAdminLayout) {
       topExtras = '<div class="side-admin-banner"><div class="row between"><span class="admin-mode-pill" style="height:22px;padding:0 8px">ADMIN</span><span class="tiny">路线 2 · 自建集群</span></div>' +
         '<div class="h4 mt10" style="font-size:13.5px;color:#fff">' + (layout === 'hub' ? '集群与系统接入中心' : '平台运营管理后台') + '</div>' +
@@ -548,15 +546,16 @@
       groups.map(function (g) {
         return '<div class="sidebar-title">' + esc(g.group) + '</div>' + g.items.map(function (it) {
           const active = activeHref === it.href ||
-            (it.href === '#/console/create' && (activeHref === '#/gpu' || activeHref === '#/gpu/select' || activeHref === '#/pgpu-console/instances/select')) ||
-            (it.href === '#/console/instances' && activeHref === '#/console/gpu');
+            (it.href === '#/console/create' && (activeHref === '#/gpu/select' || activeHref === '#/pgpu-console/instances/select')) ||
+            (it.href === '#/console/instances' && activeHref === '#/console/gpu') ||
+            (it.href === '#/console/billing' && activeHref === '#/console/orders');
           let badge = '';
           if (it.badge) { const n = Store.unread(); if (n) badge = '<span class="count">' + n + '</span>'; }
           if (it.instBadge && runningCount) { badge = '<span class="count">' + runningCount + '</span>'; }
           return '<a class="side-link' + (active ? ' active' : '') + '" href="' + it.href + '">' + icon(it.icon, 17) + '<span>' + esc(it.label) + '</span>' + badge + '</a>';
         }).join('');
       }).join('') +
-      '<div class="side-foot">' + (isAdminLayout ? '管理员专享工作台 · 仅 admin 可见' : '智算云创AICloud · 自助算力控制台 V2.0') + '<br><button type="button" class="small" style="color:var(--blue);font-weight:700;margin-top:4px" data-action="reset-demo">重置演示数据</button></div></aside>';
+      '<div class="side-foot">' + (isAdminLayout ? '管理员专享工作台 · 仅 admin 可见' : '智算云创AICloud · 自助算力控制台 V2.1') + '<br><button type="button" class="small" style="color:var(--blue);font-weight:700;margin-top:4px" data-action="reset-demo">重置演示数据</button></div></aside>';
   }
 
   function footer() {
@@ -611,7 +610,7 @@
     return { fn: PAGES['/__404'], params: {} };
   }
   function layoutOf(path) {
-    if (path.indexOf('/console') === 0 || path === '/gpu' || path.indexOf('/gpu/') === 0 || path.indexOf('/pgpu-console') === 0) return 'console';
+    if (path.indexOf('/console') === 0 || path.indexOf('/gpu/') === 0 || path.indexOf('/pgpu-console') === 0) return 'console';
     if (path.indexOf('/admin') === 0) return 'admin';
     if (path.indexOf('/hub') === 0) return 'hub';
     if (path === '/login' || path === '/register') return 'auth';
@@ -655,11 +654,11 @@
     const html = out.html || '';
     let body;
     if (layout === 'auth') {
-      body = topbar(href, layout) + '<main>' + html + '</main>';
+      body = topbar(href, layout, out.title) + '<main>' + html + '</main>';
     } else if (layout === 'portal') {
-      body = topbar(href, layout) + '<main>' + html + '</main>' + footer();
+      body = topbar(href, layout, out.title) + '<main>' + html + '</main>' + footer();
     } else {
-      body = topbar(href, layout) + '<div class="app-shell">' + sidebar(layout, href) +
+      body = topbar(href, layout, out.title) + '<div class="app-shell">' + sidebar(layout, href) +
         '<main class="main-pane">' + html + '</main></div>';
     }
     document.documentElement.dataset.theme = Store.state.ui.homeTheme === 'dark' ? 'dark' : 'light';

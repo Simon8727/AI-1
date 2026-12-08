@@ -7,6 +7,7 @@
 (function () {
   'use strict';
   const A = window.AIYC;
+  const API = window.AIYC_API;
   const I = A.icon, esc = A.esc, reg = A.register, act = A.action, S = A.Store;
   const st = function () { return S.state; };
   const me = function () { return S.me(); };
@@ -18,11 +19,6 @@
     { key: 'weekly', name: '包周', short: '按周', tag: '约 7.5 折', tagClass: '', desc: '周租高性价比方案，适合 1~8 周模型微调、实验与短剧批量出图', unit: '周', maxQty: 8, discountText: '相比按量省 ~25%' },
     { key: 'monthly', name: '包月', short: '按月', tag: '约 6.5 折 · 推荐', tagClass: 'hot', desc: '长期稳定运行首选，成本最低，适合在线推理与生产部署', unit: '个月', maxQty: 12, discountText: '相比按量省 ~35%' }
   ];
-
-  const DISK_PRICE_PER_GB_HOUR = 0.0008; /* ¥0.0008 / GB / 小时（约 ¥0.58 / GB / 月） */
-  const DISK_PRICE_PER_GB_DAY = 0.018;
-  const DISK_PRICE_PER_GB_WEEK = 0.11;
-  const DISK_PRICE_PER_GB_MONTH = 0.45;
 
   /* 选配页本地交互状态（跨 rerender 保持） */
   const cfg = {
@@ -52,7 +48,8 @@
     imgSearch: '',
     instFilter: '全部',
     instSearch: '',
-    billingTab: 'ledger'
+    billingTab: 'ledger',
+    lastBillingQuery: ''
   };
 
   function guard() {
@@ -67,86 +64,19 @@
     return BILLING_MODES.find(function (b) { return b.key === key; }) || BILLING_MODES[0];
   }
 
-  function getProduct(id) {
-    return (st().gpuProducts || []).find(function (x) { return x.id === id; }) || st().gpuProducts[0];
-  }
-
-  function getImage(id) {
-    return (st().gpuImages || []).find(function (x) { return x.id === id; }) || st().gpuImages[0];
-  }
-
-  function unitGpuPrice(product, billing) {
-    if (!product) return 0;
-    if (billing === 'daily') return product.price_day || +(product.price_hour * 24 * 0.84).toFixed(1);
-    if (billing === 'weekly') return product.price_week || +(product.price_hour * 24 * 7 * 0.75).toFixed(1);
-    if (billing === 'monthly') return product.price_month || +(product.price_hour * 24 * 30 * 0.65).toFixed(0);
-    return product.price_hour;
-  }
-
-  function originGpuPrice(product, billing) {
-    if (!product || billing === 'hourly') return 0;
-    if (billing === 'daily') return +(product.price_hour * 24).toFixed(1);
-    if (billing === 'weekly') return +(product.price_hour * 24 * 7).toFixed(1);
-    if (billing === 'monthly') return +(product.price_hour * 24 * 30).toFixed(0);
-    return 0;
-  }
-
+  function getProduct(id) { return API.nodes.get(id); }
+  function getImage(id) { return API.images.get(id); }
+  function unitGpuPrice(product, billing) { return API.pricing.unitGpuPrice(product, billing); }
+  function originGpuPrice(product, billing) { return API.pricing.originGpuPrice(product, billing); }
   function calcPricing(product, billing, gpuCount, duration, diskData, voucherId) {
-    const qty = billing === 'hourly' ? 1 : Math.max(1, Number(duration) || 1);
-    const gpuUnit = unitGpuPrice(product, billing);
-    const gpuSub = +(gpuUnit * gpuCount * qty).toFixed(2);
-    const originSub = billing === 'hourly' ? gpuSub : +(originGpuPrice(product, billing) * gpuCount * qty).toFixed(2);
-
-    const extraDisk = Math.max(0, (Number(diskData) || 50) - 50); /* 赠送 50GB 基础数据盘 */
-    let diskRate = DISK_PRICE_PER_GB_HOUR;
-    if (billing === 'daily') diskRate = DISK_PRICE_PER_GB_DAY;
-    else if (billing === 'weekly') diskRate = DISK_PRICE_PER_GB_WEEK;
-    else if (billing === 'monthly') diskRate = DISK_PRICE_PER_GB_MONTH;
-    const diskSub = +(extraDisk * diskRate * qty).toFixed(2);
-
-    const subtotal = +(gpuSub + diskSub).toFixed(2);
-    const savedByPackage = Math.max(0, +(originSub - gpuSub).toFixed(2));
-
-    let voucherDiscount = 0;
-    let appliedVoucher = null;
-    if (voucherId && me()) {
-      const v = (st().vouchers || []).find(function (x) { return x.id === voucherId && x.user_id === me().id && x.status === '可用'; });
-      if (v) {
-        const scopeOk = v.scope.indexOf('包周/包月') >= 0 ? (billing === 'weekly' || billing === 'monthly') : true;
-        if (scopeOk && subtotal >= v.min_spend) {
-          voucherDiscount = Math.min(v.amount, subtotal);
-          appliedVoucher = v;
-        }
-      }
-    }
-
-    const payable = Math.max(0, +(subtotal - voucherDiscount).toFixed(2));
-    /* 按量计费：创建时预扣首小时费用（或最低 ¥5 可用余额校验） */
-    const upfront = billing === 'hourly' ? payable : payable;
-    const minBalanceRequired = billing === 'hourly' ? Math.max(5, +(payable * 2).toFixed(2)) : payable;
-
-    return {
-      qty: qty, gpuUnit: gpuUnit, gpuSub: gpuSub, diskSub: diskSub, extraDisk: extraDisk,
-      subtotal: subtotal, savedByPackage: savedByPackage, voucherDiscount: voucherDiscount,
-      appliedVoucher: appliedVoucher, payable: payable, upfront: upfront, minBalanceRequired: minBalanceRequired
-    };
-  }
-
-  function addExpireTime(billing, qty) {
-    if (billing === 'hourly') return '按量随用随停';
-    const d = new Date();
-    if (billing === 'daily') d.setDate(d.getDate() + qty);
-    else if (billing === 'weekly') d.setDate(d.getDate() + qty * 7);
-    else if (billing === 'monthly') d.setMonth(d.getMonth() + qty);
-    const pad = function (n) { return n < 10 ? '0' + n : '' + n; };
-    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
-  }
-
-  function randomPwd() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$';
-    let out = 'Ayc';
-    for (let i = 0; i < 9; i++) out += chars[Math.floor(Math.random() * chars.length)];
-    return out;
+    return API.pricing.quote({
+      product_id: product ? product.id : cfg.productId,
+      billing_mode: billing,
+      gpu_count: gpuCount,
+      duration: duration,
+      disk_data_gb: diskData,
+      voucher_id: voucherId || null
+    });
   }
 
   function syncQueryParams() {
@@ -189,17 +119,14 @@
     const regions = ['全部区域', '华东一区 · 杭州', '华北二区 · 北京', '华南一区 · 深圳', '西北枢纽 · 庆阳'];
     const seriesList = ['全部机型', 'RTX 4090', 'L40S', 'RTX PRO 6000', 'A100', 'H100', 'H200'];
 
-    /* 过滤与排序 GPU 节点 */
-    let nodes = (s.gpuProducts || []).filter(function (p) {
-      if (cfg.region !== '全部区域' && p.region !== cfg.region) return false;
-      if (cfg.series !== '全部机型' && p.series !== cfg.series) return false;
-      if (cfg.onlyAvailable && p.stock < cfg.gpuCount) return false;
-      return true;
-    });
-    nodes.sort(function (a, b) {
-      if (cfg.sortBy === 'vram_desc') return (b.vram_gb || 0) - (a.vram_gb || 0);
-      if (cfg.sortBy === 'stock_desc') return (b.stock || 0) - (a.stock || 0);
-      return unitGpuPrice(a, cfg.billing) - unitGpuPrice(b, cfg.billing);
+    /* 过滤与排序 GPU 节点（通过统一 API 客户端） */
+    const nodes = API.nodes.list({
+      region: cfg.region,
+      series: cfg.series,
+      onlyAvailable: cfg.onlyAvailable,
+      gpuCount: cfg.gpuCount,
+      billing: cfg.billing,
+      sortBy: cfg.sortBy
     });
 
     let selectedProduct = getProduct(cfg.productId);
@@ -218,28 +145,22 @@
     const myVouchers = (s.vouchers || []).filter(function (v) { return v.user_id === u.id && v.status === '可用'; });
     const balanceEnough = wallet.balance >= price.minBalanceRequired;
 
-    /* 镜像列表过滤 */
+    /* 镜像列表过滤（通过统一 API 客户端） */
     const allImages = s.gpuImages || [];
-    const cnt01 = allImages.filter(function (x) { return x.imgType === '01'; }).length;
-    const cnt02 = allImages.filter(function (x) { return x.imgType === '02'; }).length;
-    const cnt03 = allImages.filter(function (x) { return x.imgType === '03' && (!x.owner_id || x.owner_id === u.id); }).length;
-    const qImg = (cfg.imgSearch || '').toLowerCase().trim();
-    const visibleImages = allImages.filter(function (x) {
-      if (x.imgType !== cfg.imgType) return false;
-      if (x.imgType === '03' && x.owner_id && x.owner_id !== u.id) return false;
-      if (!qImg) return true;
-      return (x.name + ' ' + x.id + ' ' + x.framework + ' ' + x.cuda + ' ' + (x.tags || []).join(' ')).toLowerCase().indexOf(qImg) >= 0;
-    });
+    const cnt01 = API.images.list('01').length;
+    const cnt02 = API.images.list('02').length;
+    const cnt03 = API.images.list('03').length;
+    const visibleImages = API.images.list(cfg.imgType, cfg.imgSearch);
 
     const durationOptions = cfg.billing === 'daily' ? [1, 2, 3, 5, 7, 15]
       : cfg.billing === 'weekly' ? [1, 2, 4, 8]
       : cfg.billing === 'monthly' ? [1, 2, 3, 6, 12] : [];
 
+    const cliCmd = window.AIYC_API.cli.buildCreateCommand(cfg, selectedProduct, selectedImg);
+
     const html = '<div class="gpu-create-wrap">' +
       A.pageHead('算力市场 · 创建 GPU 容器实例', '选择计费方式、区域机型、预装镜像与存储空间，秒级创建并直接开机运行', [
-        '<a class="btn btn-outline btn-sm" href="#/console/images">' + I('layers', 15) + '镜像中心</a>',
-        '<a class="btn btn-outline btn-sm" href="#/console/instances">' + I('server', 15) + '查看我的实例</a>',
-        '<button type="button" class="btn btn-soft btn-sm" data-action="open-recharge">' + I('wallet', 15) + '余额 ' + A.money(wallet.balance) + ' · 充值</button>'
+        '<button type="button" class="btn btn-outline btn-sm" id="btn-copy-cli-head" data-action="copy" data-text="' + esc(cliCmd) + '">' + I('terminal', 15) + '复制 CLI 命令</button>'
       ]) +
 
       /* STEP 01: 计费方式（按量计费 / 包日 / 包周 / 包月） */
@@ -258,7 +179,7 @@
                   return '<button type="button" class="chip-btn' + (cfg.duration === n ? ' active' : '') + '" data-action="cfg-duration" data-val="' + n + '">' + n + ' ' + bMeta.unit + '</button>';
                 }).join('') +
               '</div></div>' +
-              '<div class="row" style="gap:12px"><span class="small muted">预计到期：<b>' + esc(addExpireTime(cfg.billing, cfg.duration)) + '</b></span>' +
+              '<div class="row" style="gap:12px"><span class="small muted">预计到期：<b>' + esc(API.pricing.calcExpireAt(cfg.billing, cfg.duration)) + '</b></span>' +
               '<label class="row small" style="gap:6px;cursor:pointer"><input type="checkbox" data-action="cfg-autorenew" ' + (cfg.autoRenew ? 'checked' : '') + '> 到期自动续费</label></div></div>'
             : '<div class="billing-duration-bar"><div class="small muted">' + I('zap', 15) + ' <b>按量计费规则</b>：按分钟精确计费、每小时出账；关机后立即停止收取 GPU 算力费，仅保留数据盘存储费（¥0.0008/GB/时），并支持「无卡模式」低费率开机传输数据。</div>' +
               '<span class="pill p-green">最低余额要求 ≥ ' + A.money(price.minBalanceRequired) + '</span></div>') +
@@ -372,6 +293,10 @@
                 : '<div class="note-box mt16">包期实例默认持续运行不触发自动关机；可在实例管理页随时手动关机或到期续费。</div>') +
             '</div>' +
           '</div>' +
+          '<div class="mt16"><div class="tiny muted mb8">等效 CLI 创建命令（与当前选配参数 1:1 同步，供未来 aiyc CLI 使用）</div>' +
+            '<div class="cli-preview-box"><code id="cli-preview-code">$ ' + esc(cliCmd) + '</code>' +
+            '<button type="button" id="btn-copy-cli-box" class="btn btn-soft btn-sm" style="height:26px;padding:0 10px;font-size:11.5px;flex:none" data-action="copy" data-text="' + esc(cliCmd) + '">' + I('copy', 13) + '复制</button></div>' +
+          '</div>' +
         '</div></section>' +
 
       /* 底部悬浮结算栏 */
@@ -406,9 +331,8 @@
     return { html: html, title: '算力市场 · 创建实例' };
   }
 
-  /* 注册 4 个直达路由（兼容原有 #/gpu 与 BuddyGPU 风格路径） */
+  /* 注册控制台直达选配路由（#/gpu 由 portal.js 提供统一门户介绍页，平滑衔接至此） */
   reg('/console/create', renderCreatePage);
-  reg('/gpu', renderCreatePage);
   reg('/gpu/select', renderCreatePage);
   reg('/pgpu-console/instances/select', renderCreatePage);
 
@@ -417,33 +341,23 @@
     const g = guard(); if (g) return { html: g, title: '容器实例' };
     const u = me();
     const wallet = S.wallet(u.id);
-    const allInst = (st().gpuInstances || []).filter(function (x) { return x.user_id === u.id; });
-    const runningList = allInst.filter(function (x) { return x.status === '运行中' || x.status === '启动中' || x.status === '重启中'; });
-    const noGpuList = allInst.filter(function (x) { return x.status === '无卡模式'; });
-    const stoppedList = allInst.filter(function (x) { return x.status === '已关机'; });
+    const allInst = API.instances.list();
+    const runningList = API.instances.list('运行中');
+    const noGpuList = API.instances.list('无卡模式');
+    const stoppedList = API.instances.list('已关机');
     const activeCards = runningList.reduce(function (a, b) { return a + (b.gpu_count || 1); }, 0);
     const hourlyBurn = runningList.reduce(function (a, b) {
       return a + (b.billing_mode === 'hourly' ? (b.unit_price * b.gpu_count + (b.disk_hour_price || 0)) : 0);
     }, 0) + noGpuList.length * 0.1;
 
-    const q = (viewState.instSearch || '').toLowerCase().trim();
-    const list = allInst.filter(function (x) {
-      if (viewState.instFilter === '运行中' && x.status !== '运行中' && x.status !== '启动中' && x.status !== '重启中') return false;
-      if (viewState.instFilter === '无卡模式' && x.status !== '无卡模式') return false;
-      if (viewState.instFilter === '已关机' && x.status !== '已关机') return false;
-      if (!q) return true;
-      return (x.name + ' ' + x.id + ' ' + x.gpu_name + ' ' + x.image_name + ' ' + x.region).toLowerCase().indexOf(q) >= 0;
-    });
+    const list = API.instances.list(viewState.instFilter === '全部' ? '' : viewState.instFilter, viewState.instSearch);
 
-    const html = A.pageHead('容器实例', '管理您的 GPU 算力实例：一键启停、无卡模式开机、JupyterLab / Web Terminal 连接、更换/保存镜像与续费扩容', [
-      '<button type="button" class="btn btn-outline btn-sm" data-action="open-recharge">' + I('wallet', 15) + '余额 ' + A.money(wallet.balance) + ' · 充值</button>',
-      '<a class="btn btn-primary btn-sm" href="#/console/create">' + I('plus', 15) + '创建 GPU 实例</a>'
-    ]) +
+    const html = A.pageHead('容器实例', '管理您的 GPU 算力实例：一键启停、无卡模式、JupyterLab / Web Terminal 连接、镜像快照与续费扩容') +
       A.kpiGrid([
         { label: '运行中实例', value: String(runningList.length + noGpuList.length) + ' / ' + allInst.length, foot: '含 ' + noGpuList.length + ' 台无卡模式', icon: 'server' },
         { label: '占用 GPU 卡数', value: activeCards + ' 卡', foot: '实时调度中', icon: 'cpu' },
         { label: '当前按量消耗速率', value: '¥' + hourlyBurn.toFixed(2) + '/时', foot: '包期实例不重复扣费', icon: 'activity' },
-        { label: '账户可用余额', value: A.money(wallet.balance), foot: '支持随时在线充值', icon: 'wallet' }
+        { label: '账户可用余额', value: A.money(wallet.balance), foot: '可在右上角随时充值', icon: 'wallet' }
       ]) +
 
       '<div class="panel"><div class="panel-body" style="padding:14px 18px"><div class="row between wrap" style="gap:10px">' +
@@ -500,8 +414,7 @@
               '<button type="button" class="btn btn-soft btn-sm" data-action="inst-jupyter" data-id="' + ins.id + '" ' + (!isOnline ? 'disabled' : '') + '>' + I('external', 14) + 'JupyterLab</button>' +
               '<button type="button" class="btn btn-soft btn-sm" data-action="inst-terminal" data-id="' + ins.id + '" ' + (!isOnline ? 'disabled' : '') + '>' + I('terminal', 14) + 'Web Terminal</button>' +
               '<button type="button" class="btn btn-outline btn-sm" data-action="inst-ssh" data-id="' + ins.id + '" ' + (!isOnline ? 'disabled' : '') + '>' + I('key', 14) + 'SSH 登录</button>' +
-              '<button type="button" class="btn btn-outline btn-sm" data-action="inst-ports" data-id="' + ins.id + '" ' + (!isOnline ? 'disabled' : '') + '>' + I('globe', 14) + '端口服务 (' + (ins.ports ? ins.ports.length : 0) + ')</button>' +
-              '<button type="button" class="btn btn-outline btn-sm" data-action="inst-monitor" data-id="' + ins.id + '">' + I('activity', 14) + '监控</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" data-action="inst-ports" data-id="' + ins.id + '" ' + (!isOnline ? 'disabled' : '') + '>' + I('globe', 14) + '端口 (' + (ins.ports ? ins.ports.length : 0) + ')</button>' +
             '</div>' +
             '<div class="inst-op-btns">' +
               (isOnline
@@ -509,12 +422,17 @@
                   '<button type="button" class="btn btn-outline btn-sm" data-action="inst-restart" data-id="' + ins.id + '">' + I('refresh', 14) + '重启</button>'
                 : '<button type="button" class="btn btn-primary btn-sm" data-action="inst-start" data-id="' + ins.id + '" ' + (isBooting ? 'disabled' : '') + '>' + I('play', 14) + '开机</button>' +
                   '<button type="button" class="btn btn-outline btn-sm" data-action="inst-start-nogpu" data-id="' + ins.id + '" ' + (isBooting ? 'disabled' : '') + '>无卡模式开机</button>') +
-              '<button type="button" class="btn btn-outline btn-sm" data-action="inst-change-image" data-id="' + ins.id + '">换镜像</button>' +
-              '<button type="button" class="btn btn-outline btn-sm" data-action="inst-save-image" data-id="' + ins.id + '">保存镜像</button>' +
-              '<button type="button" class="btn btn-outline btn-sm" data-action="inst-expand-disk" data-id="' + ins.id + '">扩容</button>' +
-              '<button type="button" class="btn btn-outline btn-sm" data-action="inst-renew" data-id="' + ins.id + '">' + (ins.billing_mode === 'hourly' ? '转包期' : '续费') + '</button>' +
-              '<button type="button" class="btn btn-danger-outline btn-sm" data-action="inst-release" data-id="' + ins.id + '">' + I('trash', 14) + '释放</button>' +
             '</div>' +
+          '</div>' +
+          '<div class="inst-ops-secondary">' +
+            '<div class="row wrap" style="gap:4px">' +
+              '<button type="button" class="btn btn-ghost btn-sm" data-action="inst-monitor" data-id="' + ins.id + '">' + I('activity', 13) + '资源监控</button>' +
+              '<button type="button" class="btn btn-ghost btn-sm" data-action="inst-change-image" data-id="' + ins.id + '">' + I('layers', 13) + '更换镜像</button>' +
+              '<button type="button" class="btn btn-ghost btn-sm" data-action="inst-save-image" data-id="' + ins.id + '">' + I('save', 13) + '保存为镜像</button>' +
+              '<button type="button" class="btn btn-ghost btn-sm" data-action="inst-expand-disk" data-id="' + ins.id + '">' + I('database', 13) + '扩容数据盘</button>' +
+              '<button type="button" class="btn btn-ghost btn-sm" data-action="inst-renew" data-id="' + ins.id + '">' + I('clock', 13) + (ins.billing_mode === 'hourly' ? '转包日/周/月' : '包期续费') + '</button>' +
+            '</div>' +
+            '<button type="button" class="btn btn-ghost btn-sm" style="color:var(--red)" data-action="inst-release" data-id="' + ins.id + '">' + I('trash', 13) + '释放实例</button>' +
           '</div>' +
         '</article>';
       }).join('') : '<div class="card card-pad">' + A.empty('暂无容器实例，点击下方按钮立即创建一个 GPU 实例吧', 'server') +
@@ -530,22 +448,13 @@
   /* ==================== 3. 镜像中心（基础 01 / 应用 02 / 我的 03） ==================== */
   reg('/console/images', function () {
     const g = guard(); if (g) return { html: g, title: '镜像中心' };
-    const u = me();
-    const all = st().gpuImages || [];
-    const c01 = all.filter(function (x) { return x.imgType === '01'; }).length;
-    const c02 = all.filter(function (x) { return x.imgType === '02'; }).length;
-    const c03 = all.filter(function (x) { return x.imgType === '03' && (!x.owner_id || x.owner_id === u.id); }).length;
-    const q = (viewState.imgSearch || '').toLowerCase().trim();
-    const list = all.filter(function (x) {
-      if (x.imgType !== viewState.imgTab) return false;
-      if (x.imgType === '03' && x.owner_id && x.owner_id !== u.id) return false;
-      if (!q) return true;
-      return (x.name + ' ' + x.id + ' ' + x.framework + ' ' + x.cuda + ' ' + x.desc + ' ' + (x.tags || []).join(' ')).toLowerCase().indexOf(q) >= 0;
-    });
+    const c01 = API.images.list('01').length;
+    const c02 = API.images.list('02').length;
+    const c03 = API.images.list('03').length;
+    const list = API.images.list(viewState.imgTab, viewState.imgSearch);
 
     const html = A.pageHead('镜像中心', '官方基础镜像、社区一键应用镜像与您的私有快照镜像，点击即可预选该镜像创建 GPU 实例', [
-      '<button type="button" class="btn btn-primary btn-sm" data-action="open-import-image">' + I('plus', 15) + '导入自定义 Docker 镜像</button>',
-      '<a class="btn btn-outline btn-sm" href="#/console/instances">' + I('server', 15) + '从运行实例保存镜像</a>'
+      '<button type="button" class="btn btn-primary btn-sm" data-action="open-import-image">' + I('plus', 15) + '导入自定义 Docker 镜像</button>'
     ]) +
       '<div class="panel"><div class="panel-body" style="padding:14px 18px"><div class="row between wrap" style="gap:10px">' +
         '<div class="img-tabs" style="margin-bottom:0">' +
@@ -585,9 +494,14 @@
     return { html: html, title: '镜像中心' };
   });
 
-  /* ==================== 4. 费用与钱包中心（在线充值、代金券、收支流水、发票） ==================== */
-  reg('/console/billing', function () {
-    const g = guard(); if (g) return { html: g, title: '费用与钱包' };
+  /* ==================== 4. 费用与账单中心（合并订单、在线充值、代金券、收支流水与发票） ==================== */
+  function renderBillingPage(defaultTab) {
+    const g = guard(); if (g) return { html: g, title: '费用与账单' };
+    const qTab = A.currentQuery().tab || defaultTab;
+    if (qTab && ['ledger', 'vouchers', 'orders', 'invoices'].indexOf(qTab) >= 0 && viewState.lastBillingQuery !== (window.location.hash || '')) {
+      viewState.billingTab = qTab;
+      viewState.lastBillingQuery = window.location.hash || '';
+    }
     const u = me();
     const wallet = S.wallet(u.id);
     const txs = (st().walletTransactions || []).filter(function (x) { return x.user_id === u.id; });
@@ -638,7 +552,7 @@
         ], invoices, { id: 'invoice-table', footer: '支持按充值实付金额开具增值税电子普通/专用发票' }) + '</div></div>';
     }
 
-    const html = A.pageHead('费用与钱包', '账户余额充值、代金券管理、消费流水与电子发票') +
+    const html = A.pageHead('费用与账单', '账户余额充值、收支流水、算力订单、代金券与电子发票一站式管理') +
       '<div class="wallet-hero">' +
         '<div><div class="small" style="opacity:.86">账户可用余额（CNY）</div>' +
           '<div class="wallet-balance-val">' + A.money(wallet.balance) + '</div>' +
@@ -649,19 +563,25 @@
           '</div></div>' +
         '<div class="row wrap" style="gap:10px">' +
           '<button type="button" class="btn btn-lg" style="background:#fff;color:#17324e" data-action="open-recharge">' + I('wallet', 17) + '立即充值</button>' +
-          '<a class="btn btn-lg" style="background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.32)" href="#/console/create">' + I('zap', 17) + '租用 GPU 实例</a>' +
         '</div>' +
       '</div>' +
       '<div class="tabs">' + [
         ['ledger', '收支流水 (' + txs.length + ')'],
+        ['orders', '全部订单 (' + orders.length + ')'],
         ['vouchers', '代金券 (' + vouchers.filter(function (x) { return x.status === '可用'; }).length + ')'],
-        ['orders', '算力订单 (' + orders.length + ')'],
         ['invoices', '发票管理 (' + invoices.length + ')']
       ].map(function (t) {
         return '<button type="button" class="tab' + (viewState.billingTab === t[0] ? ' active' : '') + '" data-action="billing-tab" data-val="' + t[0] + '">' + t[1] + '</button>';
       }).join('') + '</div>' + tabBody;
 
-    return { html: html, title: '费用与钱包' };
+    return { html: html, title: '费用与账单' };
+  }
+  reg('/console/billing', function () { return renderBillingPage(); });
+  reg('/console/orders', function () {
+    if (window.location.hash !== '#/console/billing?tab=orders') {
+      window.location.replace('#/console/billing?tab=orders');
+    }
+    return renderBillingPage('orders');
   });
 
   /* ==================== 全局交互：选配器状态变更 ==================== */
@@ -703,7 +623,16 @@
     const actIn = t.getAttribute('data-action-input');
     if (!actIn) return;
     if (actIn === 'cfg-disk') { cfg.diskData = Number(t.value) || 50; A.render(true); }
-    else if (actIn === 'cfg-inst-name') { cfg.instanceName = t.value; }
+    else if (actIn === 'cfg-inst-name') {
+      cfg.instanceName = t.value;
+      const cmd = API.cli.buildCreateCommand(cfg, getProduct(cfg.productId), getImage(cfg.imageId));
+      const codeEl = document.getElementById('cli-preview-code');
+      const btnHead = document.getElementById('btn-copy-cli-head');
+      const btnBox = document.getElementById('btn-copy-cli-box');
+      if (codeEl) codeEl.textContent = '$ ' + cmd;
+      if (btnHead) btnHead.setAttribute('data-text', cmd);
+      if (btnBox) btnBox.setAttribute('data-text', cmd);
+    }
     else if (actIn === 'cfg-img-search') {
       cfg.imgSearch = t.value;
       A.render(true);
@@ -764,32 +693,9 @@
       onOk: function () {
         const inp = document.querySelector('#modal-root [name="customAmt"]');
         const amt = Number(inp ? inp.value : rechargeState.amount) || 0;
-        if (amt < 10) { A.toast('单次充值金额不能低于 ¥10', true); return false; }
-        const u = me();
-        const w = S.wallet(u.id);
-        w.balance = +(w.balance + amt).toFixed(2);
-        w.total_recharged = +(w.total_recharged + amt).toFixed(2);
-        w.updated_at = A.nowStr();
-        const ref = 'RCH' + A.orderNo().slice(3);
-        S.add('walletTransactions', {
-          id: A.uid('wt'), user_id: u.id, type: '充值', title: rechargeState.channel + '在线充值',
-          amount: amt, balance_after: w.balance, ref_no: ref, channel: rechargeState.channel, created_at: A.nowStr()
-        });
-        S.add('paymentTransactions', {
-          id: A.uid('p'), order_no: ref, channel: rechargeState.channel, amount: amt, status: '成功',
-          idempotency_key: 'idem_' + ref.slice(-10), created_at: A.nowStr()
-        });
-        if (amt >= 500) {
-          const bonus = amt >= 1000 ? 50 : 20;
-          S.add('vouchers', {
-            id: A.uid('vc'), user_id: u.id, name: '满充赠送算力代金券', amount: bonus,
-            min_spend: bonus * 2, scope: '全计费方式通用', expire_at: '2027-03-31', status: '可用'
-          });
-        }
-        S.notify('充值成功到账', '通过' + rechargeState.channel + '成功充值 ' + A.money(amt) + '，当前可用余额 ' + A.money(w.balance) + '。', '订单');
-        S.audit('费用钱包', '在线充值 ' + A.money(amt), ref);
-        S.save();
-        A.toast('充值成功！+' + A.money(amt) + (amt >= 500 ? '（已额外赠送代金券）' : ''));
+        const res = API.wallet.recharge(amt, rechargeState.channel);
+        if (!res.ok) { A.toast(res.error || '充值失败', true); return false; }
+        A.toast('充值成功！+' + A.money(amt) + (res.data.bonus ? '（已额外赠送 ¥' + res.data.bonus + ' 代金券）' : ''));
         A.render(true);
       }
     });
@@ -808,21 +714,15 @@
   });
 
   act('claim-voucher', function () {
-    const u = me();
-    const exists = (st().vouchers || []).some(function (v) { return v.user_id === u.id && v.name === '开发者算力补贴券'; });
-    if (exists) { A.toast('您已领取过该开发者补贴券', true); return; }
-    S.add('vouchers', {
-      id: A.uid('vc'), user_id: u.id, name: '开发者算力补贴券', amount: 100,
-      min_spend: 200, scope: '全计费方式通用', expire_at: '2027-03-31', status: '可用'
-    });
-    S.notify('代金券到账', '开发者算力补贴券（¥100，满 ¥200 可用）已发放至您的账户。', '系统');
+    const res = API.wallet.claimDevVoucher();
+    if (!res.ok) { A.toast(res.error, true); return; }
     A.toast('领取成功！¥100 代金券已入账');
     A.render(true);
   });
 
   act('apply-invoice', function () {
     const u = me();
-    const w = S.wallet(u.id);
+    const w = API.wallet.get();
     A.modal({
       title: '申请开具电子发票',
       body: '<div class="form-grid">' +
@@ -832,11 +732,8 @@
         '</div>',
       okText: '提交开票申请',
       onOk: function () {
-        const title = A.formVal('invTitle');
-        const amt = Number(A.formVal('invAmt')) || 0;
-        if (!title || amt <= 0) { A.toast('请填写有效发票抬头与金额', true); return false; }
-        S.add('invoices', { id: A.uid('inv'), user_id: u.id, title: title, type: A.formVal('invType'), amount: amt, status: '已开具', created_at: A.nowStr() });
-        S.audit('费用钱包', '申请开具电子发票', title + ' ' + A.money(amt));
+        const res = API.wallet.applyInvoice(A.formVal('invTitle'), A.formVal('invType'), Number(A.formVal('invAmt')) || 0);
+        if (!res.ok) { A.toast(res.error, true); return false; }
         A.toast('电子发票已开具，已同步至发票列表');
         A.render(true);
       }
@@ -845,95 +742,37 @@
 
   /* ==================== 核心动作：创建并开机 GPU 实例 ==================== */
   act('create-instance', function () {
-    const u = me(); if (!u) return;
-    const p = getProduct(cfg.productId);
-    const im = getImage(cfg.imageId);
-    if (!p || p.stock < cfg.gpuCount) { A.toast('当前节点可用卡数不足，请更换节点或卡数', true); return; }
-
-    const bMeta = billingMeta(cfg.billing);
-    const price = calcPricing(p, cfg.billing, cfg.gpuCount, cfg.duration, cfg.diskData, cfg.voucherId);
-    const w = S.wallet(u.id);
-    if (w.balance < price.minBalanceRequired) {
-      A.toast('账户可用余额不足（需 ≥ ' + A.money(price.minBalanceRequired) + '），请先充值', true);
-      openRechargeModal();
+    const res = API.instances.create({
+      product_id: cfg.productId,
+      gpu_count: cfg.gpuCount,
+      billing_mode: cfg.billing,
+      duration: cfg.duration,
+      image_id: cfg.imageId,
+      disk_data_gb: cfg.diskData,
+      shared_mount: cfg.sharedMount,
+      name: cfg.instanceName,
+      auto_shutdown: cfg.autoShutdown,
+      auto_renew: cfg.autoRenew,
+      voucher_id: cfg.voucherId || null
+    });
+    if (!res.ok) {
+      A.toast(res.error || '创建失败', true);
+      if (res.code === 'INSUFFICIENT_BALANCE') openRechargeModal();
       return;
     }
 
-    /* 1. 扣减余额 & 核销代金券 */
-    w.balance = +(w.balance - price.upfront).toFixed(2);
-    w.total_spent = +(w.total_spent + price.upfront).toFixed(2);
-    w.updated_at = A.nowStr();
-    if (price.appliedVoucher) price.appliedVoucher.status = '已使用';
-
-    /* 2. 扣减节点库存 */
-    p.stock = Math.max(0, p.stock - cfg.gpuCount);
-    if (p.stock === 0) p.rent_status = '需预约';
-
-    /* 3. 生成实例记录 */
-    const instId = 'ins-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6);
-    const autoName = (p.series || 'gpu').toLowerCase().replace(/\s+/g, '') + '-' + (im.framework || 'ai').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) + '-' + instId.slice(-3);
-    const finalName = (cfg.instanceName || '').trim() || autoName;
-    const sshPort = 30000 + Math.floor(Math.random() * 25000);
-    const ports = (im.ports || ['8888 (JupyterLab)']).map(function (pt) {
-      const num = parseInt(pt, 10) || 8888;
-      const label = pt.replace(/^\d+\s*\(?|\)?$/g, '').trim() || ('端口 ' + num);
-      return { port: num, name: label, url: 'https://' + instId.slice(-6) + '-' + num + '.app.aiyunchuang.gpu' };
-    });
-
-    const newInst = {
-      id: instId, user_id: u.id, name: finalName,
-      product_id: p.id, gpu_name: p.name, vram_gb: p.vram_gb || 24, gpu_count: cfg.gpuCount,
-      cpu_cores: (p.cpu_cores || 16) * cfg.gpuCount, ram_gb: (p.ram_gb || 64) * cfg.gpuCount,
-      disk_sys: 30, disk_data: cfg.diskData, shared_mount: cfg.sharedMount,
-      region: p.region, node_id: p.node_id,
-      image_id: im.id, image_name: im.name, image_type: im.imgType, cuda: im.cuda || '12.4',
-      billing_mode: cfg.billing, billing_label: bMeta.name, duration_qty: price.qty,
-      unit_price: price.gpuUnit, disk_hour_price: +(price.extraDisk * DISK_PRICE_PER_GB_HOUR).toFixed(3),
-      spent_amount: price.upfront, auto_shutdown: cfg.billing === 'hourly' ? cfg.autoShutdown : '包期不自动关机',
-      auto_renew: cfg.billing !== 'hourly' ? cfg.autoRenew : false,
-      status: '启动中', no_gpu_mode: false,
-      ssh_host: 'connect.' + (p.region_code || 'hz') + '1.aiyunchuang.gpu', ssh_port: sshPort, ssh_user: 'root', ssh_pwd: randomPwd(),
-      jupyter_url: 'https://' + instId.slice(-6) + '.jupyter.aiyunchuang.gpu/?token=' + Math.random().toString(16).slice(2, 14),
-      ports: ports,
-      metrics: { gpu_util: 12, vram_used: 2.1, temp: 44, power: 118, cpu_util: 18, ram_used: 8.4, disk_used: +(im.size_gb * 0.6).toFixed(1) },
-      created_at: A.nowStr(), expire_at: addExpireTime(cfg.billing, price.qty)
-    };
-    S.add('gpuInstances', newInst);
-
-    /* 4. 写入订单、钱包流水、支付流水、通知与审计 */
-    const ordNo = A.orderNo();
-    S.add('orders', {
-      id: A.uid('o'), order_no: ordNo, user_id: u.id, user_name: u.realname, tenant_id: u.tenant_id || null,
-      item: p.name + ' × ' + cfg.gpuCount + ' · ' + bMeta.name + (cfg.billing !== 'hourly' ? '（' + price.qty + bMeta.unit + '）' : '') + ' · ' + im.name,
-      category: 'AI算力', billing_mode: bMeta.name, total_amount: price.upfront,
-      status: '进行中', payment_status: '已支付', created_at: A.nowStr(), source: '自助控制台'
-    });
-    S.add('walletTransactions', {
-      id: A.uid('wt'), user_id: u.id, type: '消费',
-      title: '创建实例 · ' + finalName + '（' + bMeta.name + (price.voucherDiscount ? '，券减¥' + price.voucherDiscount : '') + '）',
-      amount: -price.upfront, balance_after: w.balance, ref_no: ordNo, channel: '余额扣款', created_at: A.nowStr()
-    });
-    S.add('paymentTransactions', {
-      id: A.uid('p'), order_no: ordNo, channel: '账户余额', amount: price.upfront, status: '成功',
-      idempotency_key: 'idem_' + ordNo.slice(-10), created_at: A.nowStr()
-    });
-    S.notify('GPU 实例创建成功', '实例 ' + finalName + '（' + p.name + ' × ' + cfg.gpuCount + '，' + bMeta.name + '）已扣款 ' + A.money(price.upfront) + '，正在拉取镜像启动。', '服务');
-    S.audit('容器实例', '创建并开机 ' + finalName, instId);
+    const newInst = res.data;
     cfg.instanceName = '';
     cfg.voucherId = '';
-    S.save();
 
-    A.toast('实例 ' + finalName + ' 创建成功！正在拉取镜像并启动…');
+    A.toast('实例 ' + newInst.name + ' 创建成功！正在拉取镜像并启动…');
     A.go('#/console/instances');
 
     /* 模拟 1.4 秒拉取镜像并进入运行中状态 */
     setTimeout(function () {
-      const target = (st().gpuInstances || []).find(function (x) { return x.id === instId; });
+      const target = API.instances.get(newInst.id);
       if (target && target.status === '启动中') {
-        target.status = '运行中';
-        target.metrics.gpu_util = 28;
-        target.metrics.vram_used = 4.6;
-        S.save();
+        API.instances.markReady(newInst.id, '运行中', { gpu_util: 28, vram_used: 4.6 });
         A.toast('实例 ' + target.name + ' 已启动就绪，可点击 JupyterLab 或 Web Terminal 连接');
         if (A.currentPath().indexOf('/console') === 0) A.render(true);
       }
@@ -941,49 +780,29 @@
   });
 
   /* ==================== 实例生命周期交互（开机/关机/无卡/重启/换镜像/保存镜像/扩容/续费/释放） ==================== */
-  function findInst(id) { return (st().gpuInstances || []).find(function (x) { return x.id === id; }); }
+  function findInst(id) { return API.instances.get(id); }
 
   act('inst-stop', function (el, d) {
-    const ins = findInst(d.id); if (!ins) return;
-    if (ins.status === '运行中') {
-      const p = getProduct(ins.product_id);
-      if (p) { p.stock = Math.min(p.total_cards || 8, p.stock + ins.gpu_count); p.rent_status = '可租'; }
-    }
-    ins.status = '已关机';
-    ins.no_gpu_mode = false;
-    ins.metrics.gpu_util = 0; ins.metrics.vram_used = 0; ins.metrics.cpu_util = 0; ins.metrics.ram_used = 0;
-    S.audit('容器实例', '关机实例', ins.id);
-    S.save();
-    A.toast('实例 ' + ins.name + ' 已关机，已停止 GPU 算力计费并保留数据盘');
+    const res = API.instances.stop(d.id);
+    if (!res.ok) { A.toast(res.error, true); return; }
+    A.toast('实例 ' + res.data.name + ' 已关机，已停止 GPU 算力计费并保留数据盘');
     A.render(true);
   });
 
   act('inst-start', function (el, d) {
-    const ins = findInst(d.id); if (!ins) return;
-    const w = S.wallet(me().id);
-    if (ins.billing_mode === 'hourly' && w.balance < 5) {
-      A.toast('账户余额不足 ¥5，请先充值后再开机', true);
-      openRechargeModal();
+    const res = API.instances.start(d.id);
+    if (!res.ok) {
+      A.toast(res.error, true);
+      if (res.code === 'INSUFFICIENT_BALANCE') openRechargeModal();
       return;
     }
-    const p = getProduct(ins.product_id);
-    if (p && p.stock < ins.gpu_count) {
-      A.toast('当前宿主机余卡不足，可使用「无卡模式开机」导出数据或稍后重试', true);
-      return;
-    }
-    if (p) { p.stock = Math.max(0, p.stock - ins.gpu_count); if (p.stock === 0) p.rent_status = '需预约'; }
-    ins.status = '启动中';
-    ins.no_gpu_mode = false;
-    S.audit('容器实例', '开机实例', ins.id);
-    S.save();
+    const ins = res.data;
     A.toast('正在启动实例 ' + ins.name + '…');
     A.render(true);
     setTimeout(function () {
       const t = findInst(ins.id);
       if (t && t.status === '启动中') {
-        t.status = '运行中';
-        t.metrics.gpu_util = 35; t.metrics.vram_used = 6.2; t.metrics.cpu_util = 22; t.metrics.ram_used = 14.5;
-        S.save();
+        API.instances.markReady(ins.id, '运行中', { gpu_util: 35, vram_used: 6.2, cpu_util: 22, ram_used: 14.5 });
         A.toast('实例 ' + t.name + ' 已开机运行');
         A.render(true);
       }
@@ -991,29 +810,23 @@
   });
 
   act('inst-start-nogpu', function (el, d) {
-    const ins = findInst(d.id); if (!ins) return;
-    ins.status = '无卡模式';
-    ins.no_gpu_mode = true;
-    ins.metrics.gpu_util = 0; ins.metrics.vram_used = 0; ins.metrics.cpu_util = 12; ins.metrics.ram_used = 4.2;
-    S.audit('容器实例', '无卡模式开机', ins.id);
-    S.save();
-    A.toast('实例 ' + ins.name + ' 已进入无卡模式（¥0.10/时），可连接 SSH / 终端管理数据');
+    const res = API.instances.startNoGpu(d.id);
+    if (!res.ok) { A.toast(res.error, true); return; }
+    A.toast('实例 ' + res.data.name + ' 已进入无卡模式（¥0.10/时），可连接 SSH / 终端管理数据');
     A.render(true);
   });
 
   act('inst-restart', function (el, d) {
-    const ins = findInst(d.id); if (!ins) return;
-    const prev = ins.status;
-    ins.status = '重启中';
-    S.save();
+    const res = API.instances.restart(d.id);
+    if (!res.ok) { A.toast(res.error, true); return; }
+    const ins = res.data;
+    const prev = res.prevStatus;
     A.toast('正在重启实例 ' + ins.name + '…');
     A.render(true);
     setTimeout(function () {
       const t = findInst(ins.id);
       if (t && t.status === '重启中') {
-        t.status = prev === '无卡模式' ? '无卡模式' : '运行中';
-        S.audit('容器实例', '重启实例', t.id);
-        S.save();
+        API.instances.markReady(ins.id, prev === '无卡模式' ? '无卡模式' : '运行中', null, '重启实例');
         A.toast('实例 ' + t.name + ' 重启完成');
         A.render(true);
       }
@@ -1023,7 +836,7 @@
   /* 更换镜像（重装系统） */
   act('inst-change-image', function (el, d) {
     const ins = findInst(d.id); if (!ins) return;
-    const imgs = st().gpuImages || [];
+    const imgs = API.images.list();
     A.modal({
       title: '更换镜像 / 重装系统 · ' + ins.name,
       wide: true,
@@ -1035,17 +848,9 @@
         '<div class="note-box">当前镜像：<b>' + esc(ins.image_name) + '</b>（' + esc(ins.image_id) + '）</div>',
       okText: '确认更换并重建容器',
       onOk: function () {
-        const nid = A.formVal('newImgId');
-        const targetImg = getImage(nid);
-        if (!targetImg) return false;
-        ins.image_id = targetImg.id;
-        ins.image_name = targetImg.name;
-        ins.image_type = targetImg.imgType;
-        ins.cuda = targetImg.cuda || '12.4';
-        S.audit('容器实例', '更换镜像为 ' + targetImg.name, ins.id);
-        S.notify('镜像更换完成', '实例 ' + ins.name + ' 已切换至镜像「' + targetImg.name + '」，数据盘文件已保留。', '服务');
-        S.save();
-        A.toast('已更换镜像：' + targetImg.name);
+        const res = API.instances.changeImage(ins.id, A.formVal('newImgId'));
+        if (!res.ok) { A.toast(res.error, true); return false; }
+        A.toast('已更换镜像：' + res.data.name);
         A.render(true);
       }
     });
@@ -1064,24 +869,9 @@
         '</div>',
       okText: '立即打包保存',
       onOk: function () {
-        const name = A.formVal('imgName');
-        if (!name) { A.toast('请填写镜像名称', true); return false; }
-        const u = me();
-        const newId = 'IMGCUST' + A.orderNo().slice(3) + Math.floor(100 + Math.random() * 899);
-        const tags = (A.formVal('imgTags') || '私有镜像').split(/[,，]/).map(function (x) { return x.trim(); }).filter(Boolean);
-        S.add('gpuImages', {
-          id: newId, imgType: '03', category: '我的镜像', name: name,
-          os: 'Ubuntu 22.04 LTS', framework: 'Custom Snapshot', cuda: ins.cuda || '12.4', python: '3.11',
-          size_gb: +(15 + Math.random() * 12).toFixed(1), min_vram: ins.vram_gb || 24,
-          ports: (ins.ports || []).map(function (pt) { return pt.port + ' (' + pt.name + ')'; }),
-          desc: A.formVal('imgDesc') || '从实例保存的私有镜像',
-          tags: tags, official: false, owner_id: u.id, source_instance: ins.id,
-          docker_uri: 'registry.aiyunchuang.internal/' + u.username + '/' + name.toLowerCase().replace(/[^a-z0-9-_]/g, '') + ':latest',
-          created_at: A.nowStr()
-        });
-        S.notify('私有镜像保存成功', '已将实例 ' + ins.name + ' 打包为「' + name + '」，可前往镜像中心一键创建新实例。', '服务');
-        S.audit('镜像中心', '从实例保存镜像 ' + name, newId);
-        A.toast('已保存至「我的镜像」：' + name);
+        const res = API.instances.saveImage(ins.id, A.formVal('imgName'), A.formVal('imgTags'), A.formVal('imgDesc'));
+        if (!res.ok) { A.toast(res.error, true); return false; }
+        A.toast('已保存至「我的镜像」：' + res.data.name);
         A.render(true);
       }
     });
@@ -1106,20 +896,14 @@
         const name = A.formVal('dName');
         const uri = A.formVal('dUri');
         if (!name || !uri) { A.toast('请填写镜像名称与 Docker 镜像地址', true); return false; }
-        const newId = 'IMGCUST' + A.orderNo().slice(3) + Math.floor(100 + Math.random() * 899);
-        const ports = (A.formVal('dPorts') || '8888 (JupyterLab)').split(/[,，]/).map(function (x) { return x.trim(); }).filter(Boolean);
-        S.add('gpuImages', {
-          id: newId, imgType: '03', category: '我的镜像', name: name,
-          os: 'Ubuntu 22.04 LTS', framework: 'Docker Custom', cuda: A.formVal('dCuda') || '12.4', python: '3.11',
-          size_gb: 18.6, min_vram: Number(A.formVal('dVram')) || 24, ports: ports,
-          desc: A.formVal('dDesc') || '通过 Docker 仓库导入的自定义算力镜像。',
-          tags: ['Docker 导入', '私有镜像'], official: false, owner_id: u.id,
-          docker_uri: uri, created_at: A.nowStr()
+        const res = API.images.importDocker({
+          name: name, docker_uri: uri, cuda: A.formVal('dCuda') || '12.4',
+          min_vram: Number(A.formVal('dVram')) || 24, ports: A.formVal('dPorts'), desc: A.formVal('dDesc')
         });
+        if (!res.ok) { A.toast(res.error, true); return false; }
         cfg.imgType = '03';
-        cfg.imageId = newId;
+        cfg.imageId = res.data.id;
         viewState.imgTab = '03';
-        S.audit('镜像中心', '导入 Docker 镜像 ' + name, newId);
         A.toast('Docker 镜像已导入并加入「我的镜像」');
         A.render(true);
       }
@@ -1137,7 +921,8 @@
       okText: '保存修改',
       onOk: function () {
         const n = A.formVal('eName'); if (!n) { A.toast('名称不能为空', true); return false; }
-        im.name = n; im.desc = A.formVal('eDesc'); S.save();
+        const res = API.images.updateCustom(im.id, { name: n, desc: A.formVal('eDesc') });
+        if (!res.ok) { A.toast(res.error, true); return false; }
         A.toast('镜像信息已更新'); A.render(true);
       }
     });
@@ -1150,9 +935,7 @@
       body: '<div class="alert warn">' + I('alert') + '<span>确定要删除私有镜像 <b>' + esc(im.name) + '</b> 吗？删除后无法恢复（不影响已使用该镜像创建的运行实例）。</span></div>',
       okText: '确认删除',
       onOk: function () {
-        st().gpuImages = st().gpuImages.filter(function (x) { return x.id !== d.id; });
-        S.audit('镜像中心', '删除私有镜像', d.id);
-        S.save();
+        API.images.removeCustom(d.id);
         A.toast('已删除私有镜像');
         A.render(true);
       }
@@ -1168,19 +951,9 @@
         A.field('增加容量（GB）', 'addGb', '100', { type: 'select', options: ['50', '100', '200', '500', '1000'] }),
       okText: '支付并立即扩容',
       onOk: function () {
-        const addGb = Number(A.formVal('addGb')) || 100;
-        const fee = +(addGb * 0.45).toFixed(2);
-        const w = S.wallet(me().id);
-        if (w.balance < fee) { A.toast('余额不足，需要 ' + A.money(fee), true); return false; }
-        w.balance = +(w.balance - fee).toFixed(2);
-        w.total_spent = +(w.total_spent + fee).toFixed(2);
-        ins.disk_data += addGb;
-        ins.spent_amount = +(ins.spent_amount + fee).toFixed(2);
-        const ref = A.orderNo();
-        S.add('walletTransactions', { id: A.uid('wt'), user_id: me().id, type: '消费', title: '数据盘扩容 +' + addGb + 'GB · ' + ins.name, amount: -fee, balance_after: w.balance, ref_no: ref, channel: '余额扣款', created_at: A.nowStr() });
-        S.audit('容器实例', '扩容数据盘 +' + addGb + 'GB', ins.id);
-        S.save();
-        A.toast('扩容成功！数据盘已增至 ' + ins.disk_data + 'GB（扣费 ' + A.money(fee) + '）');
+        const res = API.instances.expandDisk(ins.id, Number(A.formVal('addGb')) || 100);
+        if (!res.ok) { A.toast(res.error, true); return false; }
+        A.toast('扩容成功！数据盘已增至 ' + res.data.disk_data + 'GB（扣费 ' + A.money(res.data.fee) + '）');
         A.render(true);
       }
     });
@@ -1196,7 +969,7 @@
     A.modal({
       title: (ins.billing_mode === 'hourly' ? '按量转包期 · ' : '包期续费 · ') + ins.name,
       wide: true,
-      body: '<div class="alert info">' + I('info') + '<span>转包期或续费享受大幅折扣，费用直接从账户余额扣除（当前余额 <b>' + A.money(S.wallet(me().id).balance) + '</b>）。</span></div>' +
+      body: '<div class="alert info">' + I('info') + '<span>转包期或续费享受大幅折扣，费用直接从账户余额扣除（当前余额 <b>' + A.money(API.wallet.get().balance) + '</b>）。</span></div>' +
         '<div class="form-grid">' +
         A.field('选择套餐类型', 'planType', ins.billing_mode === 'hourly' ? 'monthly' : ins.billing_mode, {
           type: 'select',
@@ -1210,29 +983,9 @@
         '</div>',
       okText: '确认支付并生效',
       onOk: function () {
-        const mode = A.formVal('planType') || 'monthly';
-        const qty = Number(A.formVal('planQty')) || 1;
-        const unit = unitGpuPrice(p, mode);
-        const total = +(unit * ins.gpu_count * qty).toFixed(2);
-        const w = S.wallet(me().id);
-        if (w.balance < total) {
-          A.toast('余额不足（需 ' + A.money(total) + '），请先充值', true);
-          return false;
-        }
-        const bMeta = billingMeta(mode);
-        w.balance = +(w.balance - total).toFixed(2);
-        w.total_spent = +(w.total_spent + total).toFixed(2);
-        ins.billing_mode = mode;
-        ins.billing_label = bMeta.name;
-        ins.unit_price = unit;
-        ins.expire_at = addExpireTime(mode, qty);
-        ins.spent_amount = +(ins.spent_amount + total).toFixed(2);
-        const ref = A.orderNo();
-        S.add('orders', { id: A.uid('o'), order_no: ref, user_id: me().id, user_name: me().realname, tenant_id: null, item: ins.name + ' · ' + bMeta.name + '续费 (' + qty + bMeta.unit + ')', category: 'AI算力', billing_mode: bMeta.name, total_amount: total, status: '已完成', payment_status: '已支付', created_at: A.nowStr(), source: '自助控制台' });
-        S.add('walletTransactions', { id: A.uid('wt'), user_id: me().id, type: '消费', title: '实例' + bMeta.name + '续费 · ' + ins.name, amount: -total, balance_after: w.balance, ref_no: ref, channel: '余额扣款', created_at: A.nowStr() });
-        S.audit('容器实例', bMeta.name + '续费 ' + A.money(total), ins.id);
-        S.save();
-        A.toast('操作成功！实例已切换为' + bMeta.name + '，到期时间 ' + ins.expire_at);
+        const res = API.instances.renew(ins.id, A.formVal('planType') || 'monthly', Number(A.formVal('planQty')) || 1);
+        if (!res.ok) { A.toast(res.error, true); return false; }
+        A.toast('操作成功！实例已切换为' + res.data.billing_label + '，到期时间 ' + res.data.expire_at);
         A.render(true);
       }
     });
@@ -1249,20 +1002,9 @@
         '<div class="kv"><span>当前计费</span><b>' + esc(ins.billing_label) + '</b></div><div class="kv"><span>预计退还余额</span><b style="color:var(--green)">' + (refund > 0 ? A.money(refund) + '（包期剩余折算）' : '按量停止计费') + '</b></div></div>',
       okText: '确认彻底释放',
       onOk: function () {
-        if (ins.status === '运行中' || ins.status === '启动中') {
-          const p = getProduct(ins.product_id);
-          if (p) { p.stock = Math.min(p.total_cards || 8, p.stock + ins.gpu_count); p.rent_status = '可租'; }
-        }
-        st().gpuInstances = st().gpuInstances.filter(function (x) { return x.id !== ins.id; });
-        if (refund > 0) {
-          const w = S.wallet(me().id);
-          w.balance = +(w.balance + refund).toFixed(2);
-          S.add('walletTransactions', { id: A.uid('wt'), user_id: me().id, type: '退款', title: '释放包期实例按比例退费 · ' + ins.name, amount: refund, balance_after: w.balance, ref_no: 'REF' + A.orderNo().slice(3), channel: '原路退回余额', created_at: A.nowStr() });
-        }
-        S.notify('实例已释放', '实例 ' + ins.name + ' 已释放销毁' + (refund > 0 ? '，包期剩余费用 ' + A.money(refund) + ' 已退回余额。' : '，GPU 计费已停止。'), '服务');
-        S.audit('容器实例', '释放实例', ins.id);
-        S.save();
-        A.toast('实例 ' + ins.name + ' 已释放' + (refund > 0 ? '，退回 ' + A.money(refund) : ''));
+        const res = API.instances.release(ins.id);
+        if (!res.ok) { A.toast(res.error, true); return false; }
+        A.toast('实例 ' + res.data.name + ' 已释放' + (res.data.refund > 0 ? '，退回 ' + A.money(res.data.refund) : ''));
         A.render(true);
       }
     });
@@ -1418,14 +1160,9 @@
       body: renderBody(),
       okText: '添加端口映射',
       onOk: function () {
-        const pt = parseInt(A.formVal('newPort'), 10);
-        const nm = A.formVal('newPortName') || ('服务 ' + pt);
-        if (!pt || pt < 1 || pt > 65535) { A.toast('请输入 1~65535 之间的有效端口号', true); return false; }
-        if (!ins.ports) ins.ports = [];
-        if (ins.ports.some(function (x) { return x.port === pt; })) { A.toast('该端口已配置映射', true); return false; }
-        ins.ports.push({ port: pt, name: nm, url: 'https://' + ins.id.slice(-6) + '-' + pt + '.app.aiyunchuang.gpu' });
-        S.save();
-        A.toast('已暴露端口 ' + pt + '（' + nm + '）');
+        const res = API.instances.addPort(ins.id, A.formVal('newPort'), A.formVal('newPortName'));
+        if (!res.ok) { A.toast(res.error, true); return false; }
+        A.toast('已暴露端口 ' + res.data.port + '（' + res.data.name + '）');
         A.render(true);
       }
     });

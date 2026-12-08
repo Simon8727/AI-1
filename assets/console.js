@@ -24,13 +24,14 @@
   reg('/console', function () {
     const g = guard(); if (g) return { html: g, title: '控制台总览' };
     const u = me();
-    const w = S.wallet(u.id);
-    const insts = mine('gpuInstances');
+    const API = window.AIYC_API;
+    const w = API.wallet.get();
+    const insts = API.instances.list();
     const running = insts.filter(function (x) { return x.status === '运行中' || x.status === '无卡模式' || x.status === '启动中'; });
     const activeCards = insts.filter(function (x) { return x.status === '运行中'; }).reduce(function (a, b) { return a + (b.gpu_count || 1); }, 0);
-    const myImgs = (st().gpuImages || []).filter(function (x) { return x.imgType === '03' && (!x.owner_id || x.owner_id === u.id); });
-    const txs = (st().walletTransactions || []).filter(function (x) { return x.user_id === u.id; });
-    const hotApps = (st().gpuImages || []).filter(function (x) { return x.imgType === '02'; }).slice(0, 4);
+    const myImgs = API.images.list('03');
+    const txs = API.wallet.listTransactions();
+    const hotApps = API.images.list('02').slice(0, 4);
 
     const kpis = [
       { label: '账户可用余额', value: A.money(w.balance), foot: '累计充值 ' + A.money(w.total_recharged), icon: 'wallet', delta: '实时可用', up: true },
@@ -39,17 +40,13 @@
       { label: '累计算力消费', value: A.money(w.total_spent), foot: '含按量与包期账单', icon: 'receipt' }
     ];
 
-    const html = head('控制台总览', '自助式 GPU 云算力管理、钱包余额、活跃实例与一键部署镜像', [
-      '<button type="button" class="btn btn-outline btn-sm" data-action="open-recharge">' + I('wallet', 15) + '在线充值</button>',
-      '<a class="btn btn-primary btn-sm" href="#/console/create">' + I('zap', 15) + '创建 GPU 实例</a>'
-    ]) +
+    const html = head('控制台总览', '自助式 GPU 云算力管理、钱包余额、活跃实例与一键部署镜像') +
       '<div class="card card-pad mb24" style="background:var(--grad-soft)">' +
       '<div class="row between wrap"><div class="row" style="gap:14px"><span class="avatar lg">' + esc(u.realname.slice(0, 1)) + '</span>' +
       '<div><div class="h3">' + esc(u.realname) + ' · 自助算力工作台</div><div class="small muted mt6">' + esc(u.role) + ' · ' + esc(u.username) + ' · 支持按量计费 / 包日 / 包周 / 包月 · 秒级开机</div></div></div>' +
       '<div class="row wrap" style="gap:8px">' +
-        '<a class="btn btn-soft btn-sm" href="#/console/instances">' + I('server', 14) + '管理实例 (' + insts.length + ')</a>' +
-        '<a class="btn btn-soft btn-sm" href="#/console/images">' + I('layers', 14) + '镜像中心</a>' +
-        '<a class="btn btn-outline btn-sm" href="#/console/billing">' + I('wallet', 14) + '费用账单</a>' +
+        A.pill('Web + CLI 统一契约 /api/v1', 'blue') +
+        A.pill(running.length ? running.length + ' 台运行中' : '当前无运行实例', running.length ? 'green' : 'gray') +
       '</div></div></div>' +
       A.kpiGrid(kpis) +
 
@@ -145,32 +142,62 @@
     return { html: html, title: '我的业务项目' };
   });
 
-  /* ---------------- 我的订单 ---------------- */
-  reg('/console/orders', function () {
-    const g = guard(); if (g) return { html: g, title: '我的订单' };
-    const list = mine('orders');
-    const html = head('我的订单', '订单、支付状态、合同与发票入口（按业务需要）') +
+  /* /console/orders 已统一并入 gpu-console.js 的「费用与账单」(#/console/billing?tab=orders) */
+
+  /* ---------------- API Key 与 CLI 中心（为阶段 2/3 REST API 与 aiyc CLI 打底） ---------------- */
+  reg('/console/api-keys', function () {
+    const g = guard(); if (g) return { html: g, title: 'API Key 与 CLI' };
+    const API = window.AIYC_API;
+    const keys = API.apiKeys.list();
+    const activeKeys = keys.filter(function (k) { return k.status === '有效'; });
+
+    const cliCheatsheet = [
+      { title: '1. 安装并登录 CLI（支持 Windows / macOS / Linux）', cmd: 'aiyc login --endpoint https://api.aiyunchuang.cn/api/v1 --token aiyc_pat_live_***' },
+      { title: '2. 查看可用 GPU 算力节点与实时余卡（支持 --output json 供脚本 / AI Agent 解析）', cmd: 'aiyc gpu list --billing hourly --only-available --output table' },
+      { title: '3. 浏览镜像目录（01 基础 / 02 应用 / 03 我的镜像）', cmd: 'aiyc image list --type 02 --search ComfyUI' },
+      { title: '4. 一键创建并开机 GPU 实例（与 Web 算力市场 1:1 参数对齐）', cmd: 'aiyc instance create --node node-hz-4090-01 --gpu-count 1 --billing hourly --image IMGODFT2026112600000000000000019 --disk 100 --mount-shared' },
+      { title: '5. 实例运维：列出 / 直连 SSH / 关机停费 / 释放', cmd: 'aiyc instance list --output json && aiyc instance ssh ins-20261206-a1 && aiyc instance stop ins-20261206-a1' }
+    ];
+
+    const html = head('API Key 与 CLI 中心', '管理个人访问令牌（Personal Access Token），使用 aiyc CLI 或自动化脚本调度 GPU 算力', [
+      '<button type="button" class="btn btn-primary btn-sm" data-action="create-api-key">' + I('plus', 15) + '生成新 API Key</button>'
+    ]) +
+      '<div class="alert info">' + I('terminal') + '<span><b>Web 与 CLI 共享同一套 <code>/api/v1/*</code> REST 契约</b> · 所有个人访问令牌（<code>aiyc_pat_live_*</code>）仅在创建时展示一次明文，服务端仅保存哈希与前缀掩码；阶段 3 发布跨平台单文件 <code>aiyc</code> 后可直接凭此令牌无缝认证。</span></div>' +
       A.kpiGrid([
-        { label: '全部订单', value: String(list.length), foot: '门户侧记录', icon: 'receipt' },
-        { label: '待支付', value: String(list.filter(function (x) { return x.payment_status === '待支付'; }).length), foot: '需完成支付', icon: 'wallet' },
-        { label: '进行中', value: String(list.filter(function (x) { return x.status === '进行中'; }).length), foot: '交付或租赁中', icon: 'clock' },
-        { label: '累计金额', value: A.money(list.reduce(function (a, b) { return a + (Number(b.total_amount) || 0); }, 0)), foot: '含已取消订单', icon: 'card' }
+        { label: '有效 API Key', value: activeKeys.length + ' / ' + keys.length, foot: '支持细粒度 Scope 授权', icon: 'key' },
+        { label: 'REST API 基址', value: '/api/v1', foot: 'HTTPS · JSON · 幂等键', icon: 'route' },
+        { label: '当前驱动模式', value: API.config.driver === 'mock' ? 'MockAdapter' : 'HttpAdapter', foot: '阶段 2 一键切真实后端', icon: 'plug' },
+        { label: 'CLI 输出格式', value: 'table / json', foot: '兼容 Shell 与 AI Agent', icon: 'terminal' }
       ]) +
-      '<div class="panel"><div class="panel-body flush">' +
-      A.toolbar({ placeholder: '搜索订单号、服务或状态…', target: 'my-order-table', selects: [{ key: 'status', options: ['全部状态', '已确认', '进行中', '待审核', '已完成', '已取消'] }] }) +
+      '<div class="panel"><div class="panel-head"><h4 class="h4">个人访问令牌（Personal Access Tokens）</h4><span class="small muted">用于 aiyc CLI 登录与自动化脚本调用</span></div><div class="panel-body flush">' +
       A.table([
-        { label: '订单编号', render: function (x) { return '<div class="cell-main">' + esc(x.order_no) + '</div><div class="cell-sub">' + esc(x.created_at) + '</div>'; } },
-        { label: '商品 / 服务', render: function (x) { return '<div class="cell-main">' + esc(x.item) + '</div><div class="cell-sub">' + esc(x.category) + ' · ' + esc(x.source) + '</div>'; } },
-        { label: '金额', render: function (x) { return '<b>' + A.money(x.total_amount) + '</b>'; } },
-        { label: '订单状态', render: function (x) { return A.pill(x.status); } },
-        { label: '支付状态', render: function (x) { return A.pill(x.payment_status); } },
-        { label: '操作', width: '190px', render: function (x) {
-          return '<div class="row-actions"><button class="btn btn-outline btn-sm" data-action="order-detail" data-id="' + x.id + '">详情</button>' +
-            (x.payment_status === '待支付' ? '<button class="btn btn-soft btn-sm" data-action="pay-order" data-id="' + x.id + '">发起支付</button>' : '') + '</div>';
+        { label: '令牌名称', render: function (k) { return '<div class="cell-main">' + esc(k.name) + '</div><div class="cell-sub">' + esc(k.id) + '</div>'; } },
+        { label: '密钥前缀', render: function (k) { return '<span class="code-line">' + esc(k.prefix) + '</span>'; } },
+        { label: '授权范围（Scopes）', render: function (k) {
+          return '<div class="row wrap" style="gap:4px">' + String(k.scopes || '').split(/\s+/).filter(Boolean).map(function (sc) {
+            return A.pill(sc, 'blue');
+          }).join('') + '</div>';
+        } },
+        { label: '创建时间', key: 'created_at' },
+        { label: '最近使用', key: 'last_used' },
+        { label: '状态', render: function (k) { return A.pill(k.status, k.status === '有效' ? 'green' : 'gray'); } },
+        { label: '操作', width: '110px', render: function (k) {
+          return '<div class="row-actions">' + (k.status === '有效'
+            ? '<button type="button" class="btn btn-outline btn-sm" style="color:var(--red)" data-action="revoke-api-key" data-id="' + esc(k.id) + '">吊销</button>'
+            : '<span class="tiny muted">已失效</span>') + '</div>';
         } }
-      ], list, { id: 'my-order-table', footer: '订单、支付流水采用不可随意修改的账务记录策略' }) + '</div></div>' +
-      '<div class="alert info mt24">' + I('info') + '<span>订单创建、支付回调与外部资源分配需支持幂等处理，避免重复创建订单或重复扣款；支付、退款、账务和合同由对应业务规则管理。</span></div>';
-    return { html: html, title: '我的订单' };
+      ], keys, { id: 'api-key-table', footer: '建议为不同设备与 CI/CD 流水线分别创建独立 Token，泄露后可即时吊销' }) + '</div></div>' +
+
+      '<div class="panel mt24"><div class="panel-head"><h4 class="h4">aiyc CLI 快速上手命令速查</h4><span class="pill p-violet">阶段 3 · Go / Cobra 单文件</span></div><div class="panel-body">' +
+      cliCheatsheet.map(function (item) {
+        return '<div class="mb16"><div class="small muted mb8">' + esc(item.title) + '</div>' +
+          '<div class="cli-preview-box"><code>$ ' + esc(item.cmd) + '</code>' +
+          '<button type="button" class="btn btn-soft btn-sm" style="height:26px;padding:0 10px;font-size:11.5px;flex:none" data-action="copy" data-text="' + esc(item.cmd) + '">' + I('copy', 13) + '复制</button></div></div>';
+      }).join('') +
+      '<div class="note-box">小贴士：前往左侧 <b>「算力市场」</b> 任意勾选计费方式、区域、卡数、镜像和磁盘后，页面顶部与步骤 04 会实时生成对应的 <code>aiyc instance create ...</code> 命令，一键复制即可复用。</div>' +
+      '</div></div>';
+
+    return { html: html, title: 'API Key 与 CLI' };
   });
 
   /* ---------------- 我的账户 ---------------- */
@@ -308,5 +335,60 @@
     ].map(function (x) { return '<div class="kv"><span>' + x[0] + '</span><b>' + esc(x[1]) + '</b></div>'; }).join('') + '</div>' +
       '<div class="note-box mt16">项目进度以外部项目系统同步或商务反馈为准；门户不复制外部项目系统的全部运行数据。</div>',
       okText: null, cancelText: '关闭' });
+  });
+
+  act('create-api-key', function () {
+    A.modal({
+      title: '生成新的个人访问令牌（PAT）',
+      body: '<div class="alert info">' + I('key') + '<span>生成后的完整密钥仅在此弹窗展示一次，关闭后将不再明文显示，请妥善保存至本地 <code>~/.aiyc/config.json</code>。</span></div>' +
+        '<div class="form-grid">' +
+        A.field('令牌备注名', 'patName', '', { required: true, placeholder: '如：本地开发机 / GitHub Actions CI', full: true }) +
+        A.field('授权范围（Scopes）', 'patScopes', 'gpu:read gpu:write image:write wallet:read', {
+          type: 'select',
+          options: [
+            { value: 'gpu:read gpu:write image:write wallet:read', label: '标准开发者（gpu:read/write + image:write + wallet:read）' },
+            { value: 'gpu:read image:read wallet:read', label: '只读监控（gpu:read + image:read + wallet:read）' },
+            { value: 'gpu:read gpu:write image:read image:write wallet:read billing:write', label: '完整自动化（含实例创建/启停/续费与镜像推送）' }
+          ], full: true
+        }) +
+        '</div>',
+      okText: '立即生成令牌',
+      onOk: function () {
+        const name = A.formVal('patName');
+        const scopes = A.formVal('patScopes');
+        const res = window.AIYC_API.apiKeys.create(name, scopes);
+        if (!res.ok) { A.toast(res.error || '创建失败', true); return false; }
+        A.render(true);
+        setTimeout(function () {
+          A.modal({
+            title: 'API Key 已生成 · 请立即复制保存',
+            wide: true,
+            body: '<div class="alert ok">' + I('checkCircle') + '<span>令牌 <b>' + esc(res.data.name) + '</b> 已创建成功！以下完整密钥仅展示一次：</span></div>' +
+              '<div class="cli-preview-box mb16"><code>' + esc(res.plainToken) + '</code>' +
+              '<button type="button" class="btn btn-primary btn-sm" style="height:28px;flex:none" data-action="copy" data-text="' + esc(res.plainToken) + '">' + I('copy', 13) + '复制密钥</button></div>' +
+              '<div class="small muted mb8">在终端中一键登录 aiyc CLI：</div>' +
+              '<div class="cli-preview-box"><code>$ aiyc login --token ' + esc(res.plainToken) + '</code>' +
+              '<button type="button" class="btn btn-soft btn-sm" style="height:26px;flex:none" data-action="copy" data-text="' + esc('aiyc login --token ' + res.plainToken) + '">' + I('copy', 13) + '复制登录命令</button></div>',
+            okText: null, cancelText: '我已保存，关闭'
+          });
+        }, 40);
+      }
+    });
+  });
+
+  act('revoke-api-key', function (el, d) {
+    const k = window.AIYC_API.apiKeys.list().find(function (x) { return x.id === d.id; });
+    if (!k) return;
+    A.modal({
+      title: '吊销 API Key · ' + k.name,
+      body: '<div class="alert warn">' + I('alert') + '<span>确定要立即吊销令牌 <b>' + esc(k.name) + '</b>（<code>' + esc(k.prefix) + '</code>）吗？吊销后使用该令牌的 CLI 与脚本将立即收到 401 拒绝访问。</span></div>',
+      okText: '确认吊销',
+      onOk: function () {
+        const res = window.AIYC_API.apiKeys.revoke(d.id);
+        if (!res.ok) { A.toast(res.error, true); return false; }
+        A.toast('已吊销令牌：' + k.name);
+        A.render(true);
+      }
+    });
   });
 })();
