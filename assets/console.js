@@ -151,12 +151,13 @@
     const keys = API.apiKeys.list();
     const activeKeys = keys.filter(function (k) { return k.status === '有效'; });
 
+    const apiOrigin = window.location.protocol.indexOf('http') === 0 ? (window.location.origin + '/api/v1') : 'http://127.0.0.1:8000/api/v1';
     const cliCheatsheet = [
-      { title: '1. 安装并登录 CLI（支持 Windows / macOS / Linux）', cmd: 'aiyc login --endpoint https://api.aiyunchuang.cn/api/v1 --token aiyc_pat_live_***' },
+      { title: '1. 安装 aiyc CLI 并使用 PAT 令牌登录（保存至 ~/.aiyc/config.json）', cmd: 'aiyc login --endpoint ' + apiOrigin + ' --token aiyc_pat_live_***' },
       { title: '2. 查看可用 GPU 算力节点与实时余卡（支持 --output json 供脚本 / AI Agent 解析）', cmd: 'aiyc gpu list --billing hourly --only-available --output table' },
       { title: '3. 浏览镜像目录（01 基础 / 02 应用 / 03 我的镜像）', cmd: 'aiyc image list --type 02 --search ComfyUI' },
-      { title: '4. 一键创建并开机 GPU 实例（与 Web 算力市场 1:1 参数对齐）', cmd: 'aiyc instance create --node node-hz-4090-01 --gpu-count 1 --billing hourly --image IMGODFT2026112600000000000000019 --disk 100 --mount-shared' },
-      { title: '5. 实例运维：列出 / 直连 SSH / 关机停费 / 释放', cmd: 'aiyc instance list --output json && aiyc instance ssh ins-20261206-a1 && aiyc instance stop ins-20261206-a1' }
+      { title: '4. 一键创建并开机 GPU 实例（直接复用算力市场复制的命令）', cmd: 'aiyc instance create --node hz-a1-node08 --gpu-count 1 --billing hourly --image IMGODFT2026112600000000000000019 --disk 100 --mount-shared' },
+      { title: '5. 实例运维：列出 / WebSocket 远程执行 nvidia-smi / SSH 直连 / 关机', cmd: 'aiyc instance list --output json && aiyc instance exec ins-20261206-4090a "nvidia-smi" && aiyc instance ssh ins-20261206-4090a --dry-run' }
     ];
 
     const html = head('API Key 与 CLI 中心', '管理个人访问令牌（Personal Access Token），使用 aiyc CLI 或自动化脚本调度 GPU 算力', [
@@ -188,7 +189,7 @@
         } }
       ], keys, { id: 'api-key-table', footer: '建议为不同设备与 CI/CD 流水线分别创建独立 Token，泄露后可即时吊销' }) + '</div></div>' +
 
-      '<div class="panel mt24"><div class="panel-head"><h4 class="h4">aiyc CLI 快速上手命令速查</h4><span class="pill p-violet">阶段 3 · Go / Cobra 单文件</span></div><div class="panel-body">' +
+      '<div class="panel mt24"><div class="panel-head"><h4 class="h4">aiyc CLI 快速上手命令速查</h4><span class="pill p-green">阶段 3 · aiyc v0.1.0 已就绪</span></div><div class="panel-body">' +
       cliCheatsheet.map(function (item) {
         return '<div class="mb16"><div class="small muted mb8">' + esc(item.title) + '</div>' +
           '<div class="cli-preview-box"><code>$ ' + esc(item.cmd) + '</code>' +
