@@ -9,6 +9,7 @@
   const catName = function (id) { const c = st().serviceCategories.find(function (x) { return x.id === id; }); return c ? c.name : '—'; };
 
   function head(title, desc, actions) { return A.pageHead(title, desc, actions); }
+  function businessLabel(name, track) { return name + (track === 'enterprise' ? ' · AI企业应用' : ''); }
 
   /* ==================== 运营看板 ==================== */
   reg('/admin', function () {
@@ -36,7 +37,7 @@
       '<div class="panel"><div class="panel-head"><h4 class="h4">待跟进商机</h4><a class="small" style="color:var(--blue);font-weight:700" href="#/admin/leads">客户管理</a></div><div class="panel-body flush">' +
       A.table([
         { label: '客户 / 联系人', render: function (x) { return '<div class="cell-main">' + esc(x.company) + '</div><div class="cell-sub">' + esc(x.contact) + '</div>'; } },
-        { label: '业务方向', render: function (x) { return '<span class="small">' + esc(x.type) + '</span>'; } },
+        { label: '业务方向', render: function (x) { return '<span class="small">' + esc(businessLabel(x.type, x.track)) + '</span>'; } },
         { label: '预算', key: 'budget' },
         { label: '状态', render: function (x) { return A.pill(x.status); } }
       ], s.leads.filter(function (x) { return x.status === '待联系' || x.status === '跟进中'; }).slice(0, 5), { id: 'dash-leads' }) + '</div></div></div>' +
@@ -109,6 +110,9 @@
   /* ==================== 产品 / 服务管理 ==================== */
   reg('/admin/services', function () {
     const s = st();
+    const serviceRows = s.serviceCatalog.map(function (service) {
+      return { ...service, category_label: businessLabel(catName(service.category_id), service.track) };
+    });
     const html = head('产品 / 服务管理', '服务分类、服务详情、价格说明与上下架', [
       '<button class="btn btn-primary btn-sm" data-action="create-service">' + I('plus', 15) + '新增服务</button>'
     ]) +
@@ -116,13 +120,13 @@
         { label: '服务总数', value: String(s.serviceCatalog.length), foot: '全部业务分类', icon: 'package' },
         { label: '已上架', value: String(s.serviceCatalog.filter(function (x) { return x.status === 1; }).length), foot: '前台可见', icon: 'checkCircle' },
         { label: '已下架', value: String(s.serviceCatalog.filter(function (x) { return x.status === 0; }).length), foot: '待重新上架', icon: 'x' },
-        { label: '服务分类', value: String(s.serviceCategories.length), foot: '四大核心业务', icon: 'grid' }
+        { label: '服务分类', value: String(s.serviceCategories.length), foot: '三大核心业务', icon: 'grid' }
       ]) +
       '<div class="panel"><div class="panel-body flush">' +
       A.toolbar({ placeholder: '搜索服务名称、类型或标签…', target: 'admin-svc-table', selects: [{ key: 'cat', options: ['全部分类'].concat(s.serviceCategories.map(function (c) { return c.name; })) }] }) +
       A.table([
-        { label: '服务名称', render: function (x) { return '<div class="cell-main">' + esc(x.name) + '</div><div class="cell-sub">' + esc(x.id) + ' · ' + esc(x.service_type) + '</div>'; } },
-        { label: '业务分类', render: function (x) { return A.pill(catName(x.category_id), 'blue'); } },
+        { label: '服务名称', key: 'name', render: function (x) { return '<div class="cell-main">' + esc(x.name) + '</div><div class="cell-sub">' + esc(x.id) + ' · ' + esc(x.service_type) + '</div>'; } },
+        { label: '业务分类', key: 'category_label', render: function (x) { return A.pill(x.category_label, 'blue'); } },
         { label: '计费 / 价格', render: function (x) { return '<div class="cell-main">' + esc(x.price) + '</div><div class="cell-sub">' + esc(x.price_mode) + '</div>'; } },
         { label: '接入方式', render: function (x) { return A.pill(x.access_mode); } },
         { label: '对接系统', render: function (x) { return '<span class="small">' + esc(appName(x.integration_app_id)) + '</span>'; } },
@@ -131,7 +135,7 @@
           return '<div class="row-actions"><button class="btn btn-outline btn-sm" data-action="edit-service" data-id="' + x.id + '">编辑</button>' +
             '<button class="btn ' + (x.status === 1 ? 'btn-outline' : 'btn-soft') + ' btn-sm" data-action="toggle-service" data-id="' + x.id + '">' + (x.status === 1 ? '下架' : '上架') + '</button></div>';
         } }
-      ], s.serviceCatalog, { id: 'admin-svc-table', footer: '上下架变更即时影响前台服务目录，并写入操作审计日志' }) + '</div></div>' +
+      ], serviceRows, { id: 'admin-svc-table', footer: '上下架变更即时影响前台服务目录，并写入操作审计日志' }) + '</div></div>' +
       '<div class="panel mt24"><div class="panel-head"><h4 class="h4">服务分类（service_categories）</h4></div><div class="panel-body"><div class="grid g3">' +
       s.serviceCategories.map(function (c) {
         const n = s.serviceCatalog.filter(function (x) { return x.category_id === c.id; }).length;
@@ -198,7 +202,7 @@
       '<div class="panel"><div class="panel-body flush">' +
       A.table([
         { label: '系统名称', render: function (a) { return '<div class="cell-main">' + esc(a.app_name) + '</div><div class="cell-sub">' + esc(a.app_code) + '</div>'; } },
-        { label: '业务分类', render: function (a) { return A.pill(a.category, 'blue'); } },
+        { label: '业务分类', render: function (a) { return A.pill(businessLabel(a.category, a.track), 'blue'); } },
         { label: '接入方式', key: 'mode' },
         { label: 'API / SSO', render: function (a) { return '<span class="small">' + esc(a.api_version) + ' / ' + esc(a.sso_client || '未配置') + '</span>'; } },
         { label: '健康状态', render: function (a) { return A.pill(a.health_status === 'healthy' ? '健康' : a.health_status === 'degraded' ? '降级' : '未知', a.health_status === 'healthy' ? 'green' : a.health_status === 'degraded' ? 'orange' : 'gray'); } },
@@ -230,7 +234,7 @@
       A.table([
         { label: '订单编号', render: function (x) { return '<div class="cell-main">' + esc(x.order_no) + '</div><div class="cell-sub">' + esc(x.created_at) + '</div>'; } },
         { label: '客户', render: function (x) { return '<div class="cell-main">' + esc(x.user_name) + '</div><div class="cell-sub">' + esc(x.source) + '</div>'; } },
-        { label: '商品 / 服务', render: function (x) { return '<div class="cell-main">' + esc(x.item) + '</div><div class="cell-sub">' + esc(x.category) + '</div>'; } },
+        { label: '商品 / 服务', render: function (x) { return '<div class="cell-main">' + esc(x.item) + '</div><div class="cell-sub">' + esc(businessLabel(x.category, x.track)) + '</div>'; } },
         { label: '金额', render: function (x) { return '<b>' + A.money(x.total_amount) + '</b>'; } },
         { label: '订单 / 支付', render: function (x) { return A.pill(x.status) + ' ' + A.pill(x.payment_status); } },
         { label: '操作', width: '190px', render: function (x) {
@@ -262,7 +266,7 @@
       A.toolbar({ placeholder: '搜索客户、联系人或需求…', target: 'admin-lead-table', selects: [{ key: 'status', options: ['全部状态', '待联系', '跟进中', '已转化', '已关闭'] }] }) +
       A.table([
         { label: '客户 / 联系人', render: function (x) { return '<div class="cell-main">' + esc(x.company) + '</div><div class="cell-sub">' + esc(x.contact) + ' · ' + esc(x.phone) + '</div>'; } },
-        { label: '业务方向', render: function (x) { return A.pill(x.type, 'blue'); } },
+        { label: '业务方向', render: function (x) { return A.pill(businessLabel(x.type, x.track), 'blue'); } },
         { label: '需求摘要', render: function (x) { return '<span class="small">' + esc(x.demand.length > 34 ? x.demand.slice(0, 34) + '…' : x.demand) + '</span>'; } },
         { label: '预算', key: 'budget' },
         { label: '跟进人', render: function (x) { return A.pill(x.owner, x.owner === '未分配' ? 'orange' : 'gray'); } },
@@ -387,18 +391,34 @@
     const apps = st().integrationApps;
     return '<div class="form-grid">' +
       A.field('服务名称', 'name', svc ? svc.name : '', { required: true, full: true }) +
-      A.field('业务分类', 'category_id', svc ? svc.category_id : cats[0].id, { type: 'select', options: cats.map(function (c) { return { value: c.id, label: c.name }; }), hint: '按四大核心业务归类' }) +
+      A.field('业务分类', 'category_id', svc ? svc.category_id : cats[0].id, { type: 'select', options: cats.map(function (c) { return { value: c.id, label: c.name }; }) }) +
       A.field('接入方式', 'access_mode', svc ? svc.access_mode : 'API', { type: 'select', options: ['API', 'SSO', 'URL'] }) +
+      A.field('智能体业务方向', 'track', svc ? svc.track : '', { type: 'select', full: true,
+        options: [{ value: '', label: '常规智能体开发' }, { value: 'enterprise', label: 'AI企业应用' }] }) +
       A.field('计费方式', 'price_mode', svc ? svc.price_mode : '询价', { type: 'select', options: ['免费', '固定', '按量', '询价'] }) +
       A.field('价格说明', 'price', svc ? svc.price : '按项目报价', { placeholder: '如：¥6.8 / 卡时 起' }) +
       A.field('对接外部系统', 'integration_app_id', svc ? svc.integration_app_id : apps[0].id, { type: 'select', options: apps.map(function (a) { return { value: a.id, label: a.app_name }; }), full: true }) +
       A.field('服务说明', 'description', svc ? svc.description : '', { type: 'textarea', required: true, full: true }) +
       '</div><div class="note-box">新增或修改服务后需确认访问入口、订单 / 咨询流程与接入配置，再执行上架。</div>';
   }
+  function bindServiceTrack() {
+    const category = document.querySelector('#modal-root [name="category_id"]');
+    const track = document.querySelector('#modal-root [name="track"]');
+    function update() {
+      const isAgent = category.value === 'c_03';
+      track.closest('.field').hidden = !isAgent;
+      track.disabled = !isAgent;
+      if (!isAgent) track.value = '';
+    }
+    category.addEventListener('change', update);
+    update();
+  }
   function normalizeSvcForm() {
     const cats = st().serviceCategories, apps = st().integrationApps;
     const cid = A.formVal('category_id'), aid = A.formVal('integration_app_id');
-    return { category_id: cats.some(function (c) { return c.id === cid; }) ? cid : cats[0].id,
+    const categoryId = cats.some(function (c) { return c.id === cid; }) ? cid : cats[0].id;
+    const track = categoryId === 'c_03' && A.formVal('track') === 'enterprise' ? 'enterprise' : '';
+    return { category_id: categoryId, track: track,
       integration_app_id: apps.some(function (a) { return a.id === aid; }) ? aid : apps[0].id };
   }
   act('create-service', function () {
@@ -408,10 +428,12 @@
         const ids = normalizeSvcForm();
         S.add('serviceCatalog', { id: A.uid('s'), category_id: ids.category_id, name: A.formVal('name'), description: A.formVal('description'),
           service_type: 'CUSTOM', integration_app_id: ids.integration_app_id, access_mode: A.formVal('access_mode'),
-          price_mode: A.formVal('price_mode'), price: A.formVal('price') || '按项目报价', status: 0, tags: ['新增'], created_at: A.todayStr() });
+          price_mode: A.formVal('price_mode'), price: A.formVal('price') || '按项目报价', status: 0, tags: ['新增'], created_at: A.todayStr(),
+          ...(ids.track ? { track: ids.track } : {}) });
         S.audit('产品/服务管理', '新增服务', A.formVal('name'));
         A.toast('服务已创建，默认为下架状态'); A.render();
       } });
+    bindServiceTrack();
   });
   act('edit-service', function (el, d) {
     const s = st().serviceCatalog.find(function (x) { return x.id === d.id; }); if (!s) return;
@@ -419,11 +441,14 @@
       if (!A.formVal('name')) { A.toast('服务名称不能为空', true); return false; }
       const ids = normalizeSvcForm();
       s.name = A.formVal('name'); s.description = A.formVal('description'); s.category_id = ids.category_id;
+      if (ids.track) s.track = ids.track;
+      else delete s.track;
       s.integration_app_id = ids.integration_app_id; s.access_mode = A.formVal('access_mode');
       s.price_mode = A.formVal('price_mode'); s.price = A.formVal('price'); S.save();
       S.audit('产品/服务管理', '编辑服务', s.id);
       A.toast('服务信息已保存'); A.render();
     } });
+    bindServiceTrack();
   });
   act('toggle-service', function (el, d) {
     const s = st().serviceCatalog.find(function (x) { return x.id === d.id; }); if (!s) return;
@@ -474,7 +499,7 @@
   act('lead-detail', function (el, d) {
     const l = st().leads.find(function (x) { return x.id === d.id; }); if (!l) return;
     A.modal({ title: '商机详情 · ' + l.company, okText: null, cancelText: '关闭', body: '<div class="kv-grid">' +
-      [['公司 / 机构', l.company], ['联系人', l.contact], ['联系电话', l.phone], ['业务方向', l.type], ['预算范围', l.budget],
+      [['公司 / 机构', l.company], ['联系人', l.contact], ['联系电话', l.phone], ['业务方向', businessLabel(l.type, l.track)], ['预算范围', l.budget],
        ['跟进人', l.owner], ['当前状态', l.status], ['创建日期', l.created_at]].map(function (x) {
         return '<div class="kv"><span>' + x[0] + '</span><b>' + esc(x[1]) + '</b></div>';
       }).join('') + '</div><h4 class="h4 mt24 mb8">需求描述</h4><div class="note-box">' + esc(l.demand) + '</div>' });

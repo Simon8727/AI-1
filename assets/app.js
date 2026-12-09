@@ -137,6 +137,179 @@
     return true;
   }
 
+  // 更新旧版内置的示例字段，保留浏览器里编辑过的值。
+  const previousApplicationExamples = {
+    serviceCatalog: {
+      "s_09": { name: "AI短剧标准制作套餐", description: "从剧本、分镜到成片的 AI 辅助短剧制作，按集数与时长分档报价。", price_mode: "固定", price: "¥12,800 / 集 起", tags: ["成片","套餐"] },
+      "s_10": { name: "品牌定制短剧共创", description: "面向品牌营销的定制短剧策划、制作与投放素材适配。", price: "按项目报价", tags: ["品牌","共创"] },
+      "s_14": { name: "AI短剧素材合规审查", description: "对剧本、肖像、音乐与视频素材提供版权与合规审查支持。", price: "按项目报价", tags: ["合规"] },
+    },
+    integrationApps: {
+      "app_drama": {
+        app_code: "DRAMA-SVC",
+        app_name: "AI短剧业务系统",
+        owner: "内容制作团队",
+        domain: "drama.example.com",
+        base_url: "https://api.drama.example.com",
+        sso_client: "aiyc-drama",
+        sso_callback: "https://www.example.com/api/v1/sso/callback/drama",
+        webhook: "https://www.example.com/api/v1/webhooks/drama",
+        secret_ref: "KMS://aiyc/prod/drama-svc",
+        id_rule: "门户 user.id → drama_user_id",
+      },
+    },
+    integrationCredentials: {
+      "cr_03": { ref: "KMS://aiyc/prod/drama-svc#client_secret", scope: "drama:project drama:callback" },
+    },
+    externalIdMap: {
+      "map_03": { app_name: "AI短剧业务系统", external_id: "drama_user_005" },
+    },
+    ssoClients: {
+      "sso_03": { client_id: "aiyc-drama", redirect: "https://drama.example.com/oidc/callback" },
+    },
+    orders: {
+      "o_04": { item: "AI短剧标准制作套餐 · 6 集" },
+    },
+    leads: {
+      "l_02": { demand: "计划制作 12 集品牌短剧，需要报价与交付周期。" },
+    },
+    webhookEvents: {
+      "EVT-20261119002": { event: "drama.project.updated", payload: "{\"stage\":\"分镜确认\",\"progress\":45}" },
+      "EVT-20261117005": { event: "drama.project.delivered", payload: "{\"episodes\":6}" },
+    },
+    projects: {
+      "pr_02": { name: "品牌短剧制作咨询" },
+    },
+    contents: {
+      "ct_05": { title: "品牌短剧 6 集交付案例", position: "AI短剧栏目" },
+    },
+    cases: {
+      "case_04": { title: "品牌定制短剧 · 6 集", desc: "从剧本到成片的 AI 辅助制作，含统一视觉风格控制。", tag: "品牌营销" },
+      "case_05": { title: "科普系列短剧 · 12 集", desc: "面向科普传播场景的低成本、短周期内容生产。", tag: "科普内容" },
+    },
+  };
+
+  function updateSavedEnterpriseApplications(state) {
+    const oldId = 'app_drama';
+    const appId = 'app_applications';
+    const agentName = 'AI智能体开发';
+    const enterpriseName = 'AI企业应用';
+    const legacyNames = ['AI应用服务', 'AI短剧', 'AI大剧场'];
+    const categoryFields = {
+      integrationApps: 'category', orders: 'category', leads: 'type',
+      projects: 'type', cases: 'category', userServices: 'category'
+    };
+    let changed = false;
+
+    Object.keys(previousApplicationExamples).forEach(function (collection) {
+      const examples = previousApplicationExamples[collection];
+      (state[collection] || []).forEach(function (record) {
+        if (!Object.hasOwn(examples, record.id)) return;
+        const defaults = window.SEED[collection].find(function (entry) {
+          return entry.id === (record.id === oldId ? appId : record.id);
+        });
+        if (!defaults) return;
+        Object.entries(examples[record.id]).forEach(function (pair) {
+          const field = pair[0], previous = pair[1];
+          const value = typeof record[field] === 'string' ? record[field].replace(/AI大剧场/g, 'AI短剧') : record[field];
+          const matches = Array.isArray(previous) ? JSON.stringify(value) === JSON.stringify(previous) : value === previous;
+          if (matches) {
+            record[field] = Array.isArray(defaults[field]) ? defaults[field].slice() : defaults[field];
+            changed = true;
+          }
+        });
+      });
+    });
+
+    Object.keys(state).forEach(function (collection) {
+      if (!Array.isArray(state[collection])) return;
+      state[collection].forEach(function (record) {
+        const fields = collection === 'integrationApps' ? ['id'] : ['app_id', 'integration_app_id'];
+        fields.forEach(function (field) {
+          if (record[field] === oldId) {
+            record[field] = appId;
+            changed = true;
+          }
+        });
+      });
+    });
+
+    (state.serviceCatalog || []).forEach(function (service) {
+      if (service.category_id === 'c_04') {
+        service.category_id = 'c_03';
+        service.track = 'enterprise';
+        changed = true;
+      }
+    });
+    if ((state.serviceCategories || []).some(function (category) { return category.id === 'c_04'; })) {
+      const order = new Map(window.SEED.serviceCategories.map(function (category, index) { return [category.id, index]; }));
+      state.serviceCategories = state.serviceCategories.filter(function (category) { return category.id !== 'c_04'; })
+        .sort(function (a, b) { return (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size); });
+      const agent = state.serviceCategories.find(function (category) { return category.id === 'c_03'; });
+      if (agent && agent.desc === '定制开发、案例、需求提交与商务对接') {
+        agent.desc = window.SEED.serviceCategories.find(function (category) { return category.id === 'c_03'; }).desc;
+      }
+      changed = true;
+    }
+    Object.entries(categoryFields).forEach(function (pair) {
+      const collection = pair[0], field = pair[1];
+      (state[collection] || []).forEach(function (record) {
+        if (legacyNames.includes(record[field])) {
+          record[field] = agentName;
+          record.track = 'enterprise';
+          changed = true;
+        }
+      });
+    });
+
+    ['integrationApps', 'externalIdMap'].forEach(function (collection) {
+      (state[collection] || []).forEach(function (record) {
+        if (record.app_name === 'AI应用服务系统') {
+          record.app_name = enterpriseName + '系统';
+          changed = true;
+        }
+      });
+    });
+    (state.contents || []).forEach(function (record) {
+      if (record.position === 'AI应用服务栏目') {
+        record.position = enterpriseName + '栏目';
+        changed = true;
+      }
+    });
+    (state.messages || []).forEach(function (message) {
+      if (message.title !== '商务需求已受理' || typeof message.body !== 'string') return;
+      const body = message.body.replace(/^您的「(?:AI应用服务|AI短剧|AI大剧场)」需求已记录/, '您的「' + enterpriseName + '」需求已记录');
+      if (body !== message.body) {
+        message.body = body;
+        changed = true;
+      }
+    });
+    const distribution = state.stats && state.stats.distribution;
+    if (distribution) {
+      const applications = distribution.filter(function (entry) { return legacyNames.includes(entry.name); });
+      if (applications.length) {
+        const agent = distribution.find(function (entry) { return entry.name === agentName; });
+        const share = applications.reduce(function (total, entry) { return total + Number(entry.pct); }, 0);
+        if (agent) {
+          agent.pct = Number(agent.pct) + share;
+        } else {
+          applications[0].name = agentName;
+          applications[0].pct = share;
+        }
+        state.stats.distribution = distribution.filter(function (entry) { return !legacyNames.includes(entry.name); });
+        changed = true;
+      }
+    }
+    const partner = (state.partners || []).find(function (entry) {
+      return entry.name === '内容制作伙伴' && entry.type === '技术';
+    });
+    if (partner) {
+      partner.name = 'AI应用生态伙伴';
+      changed = true;
+    }
+    return changed;
+  }
+
   const Store = {
     state: null,
     load: function () {
@@ -152,7 +325,8 @@
       if (!parsed.ui) parsed.ui = { mobileNav: false, activeTab: {} };
       this.state = parsed;
       memory = parsed;
-      if (updateSavedBrand(parsed)) this.save();
+      const changedBrand = updateSavedBrand(parsed);
+      if (updateSavedEnterpriseApplications(parsed) || changedBrand) this.save();
       return parsed;
     },
     save: function () {
@@ -262,7 +436,7 @@
         const val = c.render ? c.render(r, i) : esc(r[c.key] === undefined || r[c.key] === '' ? '—' : r[c.key]);
         return '<td>' + val + '</td>';
       }).join('');
-      const text = cols.map(function (c) { return c.render ? '' : String(r[c.key] === undefined ? '' : r[c.key]); }).join(' ').toLowerCase();
+      const text = cols.map(function (c) { return c.key && r[c.key] !== undefined ? String(r[c.key]) : ''; }).join(' ').toLowerCase();
       return '<tr data-row="' + tid + '" data-text="' + esc(text) + '">' + tds + '</tr>';
     }).join('') : '<tr><td colspan="' + cols.length + '">' + empty(opts.emptyText || '暂无数据') + '</td></tr>';
     return '<div class="table-wrap"><table class="data" id="' + tid + '"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
@@ -355,8 +529,7 @@
   const NAV = {
     portal: [
       { label: '首页', href: '#/' }, { label: 'AI算力', href: '#/gpu' }, { label: 'AI大模型', href: '#/models' },
-      { label: 'AI智能体开发', href: '#/agents' }, { label: 'AI短剧', href: '#/drama' },
-      { label: '关于我们', href: '#/about' }
+      { label: 'AI智能体开发', href: '#/agents' }, { label: '关于我们', href: '#/about' }
     ],
     console: [
       { group: '账户', items: [
@@ -425,9 +598,10 @@
       { label: '管理后台', href: '#/admin' }, { label: '接入中心', href: '#/hub' }
     ];
     const links = items.map(function (n) {
-      const active = activeHref === n.href || (!isPortal && n.href !== '#/' && activeHref.startsWith(n.href + '/'));
+      const current = activeHref === n.href;
+      const active = current || (n.href !== '#/' && activeHref.startsWith(n.href + '/'));
       return '<a class="nav-link' + (active ? ' active' : '') + '" href="' + n.href + '"' +
-        (active ? ' aria-current="page"' : '') + '>' + esc(n.label) + '</a>';
+        (current ? ' aria-current="page"' : (active ? ' aria-current="location"' : '')) + '>' + esc(n.label) + '</a>';
     }).join('');
     let actions;
     if (me) {
@@ -466,7 +640,7 @@
     return '<footer class="footer"><div class="container"><div class="footer-grid">' +
       '<div><div class="brand" style="margin-bottom:14px"><span class="brand-mark">' + logoMark(20) + '</span><span><span class="brand-name">智算云创AICloud</span><span class="brand-sub" style="display:block">AI资源与服务综合门户</span></span></div>' +
       '<p>一个自主品牌门户，多个独立业务系统，一个统一接入中心。平台负责品牌、用户、服务目录、业务入口、接入管理、订单与运营；专业 AI 业务由对应独立系统完成。</p></div>' +
-      '<div><h5>四大核心业务</h5><a href="#/gpu">AI算力</a><a href="#/models">AI大模型</a><a href="#/agents">AI智能体开发</a><a href="#/drama">AI短剧</a></div>' +
+      '<div><h5>三大核心业务</h5><a href="#/gpu">AI算力</a><a href="#/models">AI大模型</a><a href="#/agents">AI智能体开发</a></div>' +
       '<div><h5>平台入口</h5><a href="#/console">用户中心</a><a href="#/admin">管理后台</a><a href="#/hub">统一接入中心</a><a href="#/about">关于我们</a><a href="#/login">登录 / 注册</a></div>' +
       '<div><h5>联系与支持</h5><a>商务咨询：400-000-0000（示例）</a><a>邮箱：service@example.com</a><a>工作时间：周一至周五 9:00—18:00</a><a href="#/about">资质与合规信息</a></div>' +
       '</div><div class="footer-bottom"><span>© 2026 智算云创AICloud平台 · 智建云（江西）信息科技有限公司 运营</span>' +
@@ -506,8 +680,15 @@
     return 'portal';
   }
   let renderCount = 0;
+  let unmountPage;
   function render() {
-    const path = currentPath();
+    let path = currentPath();
+    if (path === '/drama' || path === '/applications') {
+      const hash = window.location.hash;
+      const suffix = hash.slice(path.length + 1);
+      path = '/agents/enterprise-applications';
+      window.history.replaceState(null, '', '#' + path + suffix);
+    }
     const layout = layoutOf(path);
     const m = match(path);
     let out;
@@ -527,8 +708,11 @@
       body = topbar(href, layout) + '<div class="app-shell">' + sidebar(layout, href) +
         '<main class="main-pane">' + html + '</main></div>';
     }
+    const app = document.getElementById('app');
+    if (unmountPage) unmountPage();
     document.documentElement.dataset.theme = Store.state.ui.homeTheme === 'dark' ? 'dark' : 'light';
-    document.getElementById('app').innerHTML = body;
+    app.innerHTML = body;
+    unmountPage = out.mount ? out.mount(app) : null;
     renderCount++;
     window.scrollTo({ top: 0, behavior: 'instant' });
     document.title = (out.title ? out.title + ' · ' : '') + '智算云创AICloud · AI资源与服务综合门户平台';

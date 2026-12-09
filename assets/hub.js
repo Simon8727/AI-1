@@ -6,6 +6,7 @@
   const I = A.icon, esc = A.esc, reg = A.register, act = A.action, S = A.Store;
   const st = function () { return S.state; };
   const appName = function (id) { const a = st().integrationApps.find(function (x) { return x.id === id; }); return a ? a.app_name : '—'; };
+  const APP_CATEGORIES = ['AI算力', 'AI大模型', 'AI智能体开发', '基础能力'];
   function healthPill(v) { return '<span class="health-dot ' + (v === 'healthy' ? '' : v === 'degraded' ? 'warn' : 'down') + '"></span> ' + A.pill(v === 'healthy' ? '健康' : v === 'degraded' ? '降级' : v === 'down' ? '不可用' : '未知', v === 'healthy' ? 'green' : v === 'degraded' ? 'orange' : v === 'down' ? 'red' : 'gray'); }
 
   function hubHead(title, desc, actions) {
@@ -78,14 +79,17 @@
   /* ==================== 外部系统登记 ==================== */
   reg('/hub/apps', function () {
     const s = st();
+    const appRows = s.integrationApps.map(function (app) {
+      return { ...app, search_label: [app.app_name, app.app_code, app.owner, app.category].join(' ') };
+    });
     const html = hubHead('外部系统登记', '系统名称、编码、域名、API 与 SSO 配置、健康检查与运行状态', [
       '<button class="btn btn-primary btn-sm" data-action="create-app">' + I('plus', 15) + '登记新系统</button>'
     ]) +
       '<div class="panel"><div class="panel-body flush">' +
-      A.toolbar({ placeholder: '搜索系统名称、编码或负责人…', target: 'hub-app-table', selects: [{ key: 'cat', options: ['全部分类', 'AI算力', 'AI大模型', 'AI智能体开发', 'AI短剧', '基础能力'] }],
+      A.toolbar({ placeholder: '搜索系统名称、编码或负责人…', target: 'hub-app-table', selects: [{ key: 'cat', options: ['全部分类'].concat(APP_CATEGORIES) }],
         actions: [{ label: '导出登记清单', action: 'export-apps', icon: 'download' }] }) +
       A.table([
-        { label: '系统名称 / 编码', render: function (a) { return '<div class="cell-main">' + esc(a.app_name) + '</div><div class="cell-sub">' + esc(a.app_code) + ' · ' + esc(a.category) + '</div>'; } },
+        { label: '系统名称 / 编码', key: 'search_label', render: function (a) { return '<div class="cell-main">' + esc(a.app_name) + '</div><div class="cell-sub">' + esc(a.app_code) + ' · ' + esc(a.category) + (a.track === 'enterprise' ? ' · AI企业应用' : '') + '</div>'; } },
         { label: '访问域名', render: function (a) { return '<span class="code-line">' + esc(a.domain) + '</span>'; } },
         { label: '接入方式', key: 'mode' },
         { label: '认证方式', key: 'auth_type' },
@@ -94,7 +98,7 @@
         { label: '操作', width: '110px', render: function (a) {
           return '<div class="row-actions"><button class="icon-btn" title="查看登记详情" data-action="app-detail" data-id="' + a.id + '">' + I('eye', 15) + '</button></div>';
         } }
-      ], s.integrationApps, { id: 'hub-app-table', footer: '生产密钥不明文存储或向普通管理员展示，建议使用云密钥管理服务或 Vault' }) + '</div></div>' +
+      ], appRows, { id: 'hub-app-table', footer: '生产密钥不明文存储或向普通管理员展示，建议使用云密钥管理服务或 Vault' }) + '</div></div>' +
       '<div class="grid g2 mt24"><div class="card card-pad"><h3 class="h3 mb16">登记字段规范（方案 4.5）</h3>' +
       '<div class="grid g2">' + [
         '系统名称、编码与业务分类', '系统负责人及技术联系人', '系统访问域名', 'API 基础地址及版本',
@@ -103,7 +107,7 @@
       ].map(function (x) { return '<div class="small muted" style="padding:5px 0">' + I('check', 14) + ' ' + esc(x) + '</div>'; }).join('') + '</div></div>' +
       '<div class="card card-pad"><h3 class="h3 mb16">降级与隔离原则</h3>' +
       '<ul class="checklist">' + ['外部系统故障不能影响门户基本访问', '外部系统未开放 API 时采用人工审核与安全跳转', 'iframe 不绕过 CSP / X-Frame-Options 限制', '外部凭证加密保存、权限隔离、定期轮换', '启用 / 停用与版本变更需记录审计日志'].map(function (x) { return '<li>' + I('shieldCheck', 16) + '<span>' + esc(x) + '</span></li>'; }).join('') + '</ul>' +
-      '<div class="note-box mt16">接入中心只保存门户自身运营需要的数据；外部系统业务数据由对应系统负责保存，门户不复制全部 GPU 运行数据或短剧生产数据。</div></div></div>';
+      '<div class="note-box mt16">接入中心保存门户运营所需的数据。GPU 运行明细和应用系统的处理记录由对应外部系统保存。</div></div></div>';
     return { html: html, title: '外部系统登记' };
   });
 
@@ -228,7 +232,7 @@
       ], s.externalIdMap, { id: 'hub-idmap-table', footer: '映射表关键字段建立唯一约束与索引' }) + '</div></div>' +
       '<div class="grid g2 mt24"><div class="card card-pad"><h3 class="h3 mb16">映射示例（方案 4.6）</h3>' +
       '<div class="table-wrap"><table class="data"><thead><tr><th>门户用户</th><th>外部系统</th><th>外部用户 ID</th></tr></thead><tbody>' +
-      [['用户A', 'GPU 租赁系统', 'gpu_user_001'], ['用户A', '智能体业务系统', 'agent_user_009'], ['用户A', 'AI短剧系统', 'drama_user_005']].map(function (x) {
+      [['用户A', 'GPU 租赁系统', 'gpu_user_001'], ['用户A', '智能体业务系统', 'agent_user_009'], ['用户A', 'AI企业应用系统', 'applications_user_005']].map(function (x) {
         return '<tr><td>' + esc(x[0]) + '</td><td>' + esc(x[1]) + '</td><td><span class="code-line">' + esc(x[2]) + '</span></td></tr>';
       }).join('') + '</tbody></table></div></div>' +
       '<div class="card card-pad"><h3 class="h3 mb16">同步与安全策略</h3>' +
@@ -307,7 +311,7 @@
       '<div class="grid g2 mt24"><div class="card card-pad"><h3 class="h3 mb16">密钥管理要求</h3>' +
       '<ul class="checklist">' + ['外部 API 密钥加密保存，不落明文', '密钥引用与普通管理员权限隔离', '定期轮换并建立轮换台账与告警', '服务间认证使用客户端凭证或签名机制', '数据库访问权限按服务账号最小化授权', '密钥访问、轮换与异常事件纳入安全审计'].map(function (x) { return '<li>' + I('check', 16) + '<span>' + esc(x) + '</span></li>'; }).join('') + '</ul></div>' +
       '<div class="card card-pad"><h3 class="h3 mb16">最小权限示例</h3>' +
-      '<div class="kv-grid">' + [['AI大模型', 'model:read model:invoke'], ['AI算力', 'gpu:order gpu:query'], ['AI短剧', 'drama:project drama:callback'], ['支付网关', 'payment:create payment:refund']].map(function (x) {
+      '<div class="kv-grid">' + [['AI大模型', 'model:read model:invoke'], ['AI算力', 'gpu:order gpu:query'], ['AI企业应用', 'applications:use applications:callback'], ['支付网关', 'payment:create payment:refund']].map(function (x) {
         return '<div class="kv"><span>' + x[0] + '</span><b><span class="code-line">' + esc(x[1]) + '</span></b></div>';
       }).join('') + '</div><div class="note-box mt16">每个外部业务系统只获得授权范围内的用户信息与接口权限，超出范围的调用由网关拦截并记录。</div></div></div>';
     return { html: html, title: '凭证与密钥' };
@@ -362,7 +366,7 @@
   act('app-detail', function (el, d) {
     const a = st().integrationApps.find(function (x) { return x.id === d.id; }); if (!a) return;
     const rows = [
-      ['系统名称', a.app_name], ['系统编码', a.app_code], ['业务分类', a.category], ['系统负责人', a.owner],
+      ['系统名称', a.app_name], ['系统编码', a.app_code], ['业务分类', a.category + (a.track === 'enterprise' ? ' · AI企业应用' : '')], ['系统负责人', a.owner],
       ['技术联系人', a.tech_contact], ['访问域名', a.domain], ['API 基础地址', a.base_url || '未开放'],
       ['API 版本', a.api_version], ['认证方式', a.auth_type], ['接入方式', a.mode],
       ['SSO 发行方', a.sso_issuer || '未配置'], ['SSO 客户端', a.sso_client || '未配置'],
@@ -375,13 +379,14 @@
         '<div class="alert warn mt16">' + I('alert') + '<span>生产密钥不明文存储或向普通管理员展示；建议使用云密钥管理服务或 Vault 类密钥管理系统。</span></div>' });
   });
   act('create-app', function () {
-    const cats = ['AI算力', 'AI大模型', 'AI智能体开发', 'AI短剧', '基础能力'];
     const modes = ['REST API + OIDC', 'REST API + SSO', 'REST API + Webhook', '安全网页跳转', 'iframe 嵌入（需确认 CSP）'];
     const body = '<div class="alert info">' + I('info') + '<span>按方案 4.5 登记字段建单；密钥仅登记引用标识，不录入明文。</span></div><div class="form-grid">' +
       A.field('系统名称', 'app_name', '', { required: true, placeholder: '如：AI 大模型服务系统' }) +
       A.field('系统编码', 'app_code', '', { required: true, placeholder: '如：MODEL-SVC' }) +
-      A.field('业务分类', 'category', cats[0], { type: 'select', options: cats }) +
+      A.field('业务分类', 'category', APP_CATEGORIES[0], { type: 'select', options: APP_CATEGORIES }) +
       A.field('系统负责人', 'owner', '', { required: true, placeholder: '团队或负责人' }) +
+      A.field('智能体业务方向', 'track', '', { type: 'select', full: true,
+        options: [{ value: '', label: '常规智能体开发' }, { value: 'enterprise', label: 'AI企业应用' }] }) +
       A.field('技术联系人', 'tech_contact', '', { placeholder: '姓名 / 邮箱' }) +
       A.field('访问域名', 'domain', '', { placeholder: 'xxx.example.com' }) +
       A.field('API 基础地址', 'base_url', '', { placeholder: 'https://api.xxx.example.com' }) +
@@ -396,8 +401,11 @@
       const n = A.formVal('app_name'), c = A.formVal('app_code');
       if (!n || !c) { A.toast('请填写系统名称与系统编码', true); return false; }
       if (st().integrationApps.some(function (x) { return x.app_code === c; })) { A.toast('系统编码已存在', true); return false; }
+      const category = A.formVal('category');
+      const isEnterprise = category === 'AI智能体开发' && A.formVal('track') === 'enterprise';
       S.add('integrationApps', {
-        id: A.uid('app'), app_code: c.toUpperCase(), app_name: n, category: A.formVal('category'),
+        id: A.uid('app'), app_code: c.toUpperCase(), app_name: n, category: category,
+        ...(isEnterprise ? { track: 'enterprise' } : {}),
         owner: A.formVal('owner') || '待指定', tech_contact: A.formVal('tech_contact') || '待指定',
         domain: A.formVal('domain') || '待确认', base_url: A.formVal('base_url'), api_version: A.formVal('api_version') || 'v1',
         auth_type: A.formVal('auth_type'), sso_issuer: '', sso_client: '', sso_callback: '',
@@ -409,6 +417,16 @@
       A.toast('外部系统已登记，默认停用，待联调后启用');
       A.go('#/hub/apps');
     } });
+    const categoryField = document.querySelector('#modal-root [name="category"]');
+    const trackField = document.querySelector('#modal-root [name="track"]');
+    function updateTrackField() {
+      const isAgent = categoryField.value === 'AI智能体开发';
+      trackField.closest('.field').hidden = !isAgent;
+      trackField.disabled = !isAgent;
+      if (!isAgent) trackField.value = '';
+    }
+    categoryField.addEventListener('change', updateTrackField);
+    updateTrackField();
   });
   act('health-check', function () {
     S.audit('健康检查', '执行全量健康检查', 'Integration Hub');

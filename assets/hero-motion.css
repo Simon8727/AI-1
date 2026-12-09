@@ -1,37 +1,16 @@
-.hero-cloud {
+.hero-video {
   position: absolute;
-  opacity: .32;
-  aspect-ratio: 2.7;
-  background: url("hero-cloud.webp") center / contain no-repeat;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right top;
+  opacity: 0;
   pointer-events: none;
+  transition: opacity .2s ease-out;
 }
 
-.hero-cloud--far {
-  z-index: 1;
-  inset-inline-start: 56%;
-  inset-block-start: 54%;
-  width: 36%;
-  opacity: .25;
-  animation: hero-cloud-drift 53s ease-in-out -18s infinite alternate;
-}
-
-.hero-cloud--near {
-  z-index: 3;
-  inset-inline-start: 65%;
-  inset-block-start: 78%;
-  width: 46%;
-  opacity: .45;
-  animation: hero-cloud-drift 39s ease-in-out -11s infinite alternate-reverse;
-}
-
-@keyframes hero-cloud-drift {
-  from { transform: translate(0, 0); }
-  to { transform: translate(-9cqw, -1.8cqh); }
-}
-
-.home-hero.is-motion-paused .hero-cloud {
-  animation-play-state: paused;
-}
+.hero-video.is-visible { opacity: 1; }
 
 .hero-motion-toggle {
   position: absolute;
@@ -49,6 +28,7 @@
 }
 
 .hero-motion-toggle:hover { background: var(--blue-050); }
+.hero-motion-toggle[hidden] { display: none; }
 
 .hero-motion-toggle:focus-visible {
   outline: 2px solid var(--blue);
@@ -56,16 +36,6 @@
 }
 
 @media (max-width: 720px) {
-  .hero-cloud--far {
-    inset-inline-start: 11%;
-    width: 71%;
-  }
-
-  .hero-cloud--near {
-    inset-inline-start: 29%;
-    width: 91%;
-  }
-
   .hero-motion-toggle {
     inset-block-start: calc(min(75vw, 306px) - 55px);
     inset-block-end: auto;
@@ -73,6 +43,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero-cloud,
+  .hero-video,
   .hero-motion-toggle { display: none; }
 }

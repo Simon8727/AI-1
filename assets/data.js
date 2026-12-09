@@ -50,12 +50,11 @@
     { module: '权限管理', view: true, edit: false }, { module: '安全审计', view: true, edit: false }
   ];
 
-  /* 7 service_categories —— 四大核心业务 */
+  /* 7 service_categories —— 三大核心业务 */
   S.serviceCategories = [
     { id: 'c_02', name: 'AI算力', code: 'GPU', icon: 'cpu', desc: 'GPU 产品、配置、可租状态与租赁申请' },
     { id: 'c_01', name: 'AI大模型', code: 'LLM', icon: 'cube', desc: '大模型目录、能力说明、计费与访问入口' },
-    { id: 'c_03', name: 'AI智能体开发', code: 'AGENT', icon: 'bot', desc: '定制开发、案例、需求提交与商务对接' },
-    { id: 'c_04', name: 'AI短剧', code: 'DRAMA', icon: 'film', desc: '制作能力、套餐、案例与合作咨询' }
+    { id: 'c_03', name: 'AI智能体开发', code: 'AGENT', icon: 'bot', desc: '智能体定制开发、企业应用开通与部署支持' }
   ];
 
   /* 8 service_catalog */
@@ -68,12 +67,12 @@
     { id: 's_06', category_id: 'c_02', name: '专属算力资源池', description: '为企业预留独占 GPU 资源，支持固定租期、专属网络与运维保障。', service_type: 'GPU_RENT', integration_app_id: 'app_gpu', access_mode: 'URL', price_mode: '询价', price: '按配置报价', status: 1, tags: ['独占', '企业'], created_at: '2026-08-15' },
     { id: 's_07', category_id: 'c_03', name: '企业知识助手定制开发', description: '基于企业文档与业务系统构建问答、检索与流程助手，含需求梳理到交付验收。', service_type: 'PROJECT', integration_app_id: 'app_agent', access_mode: 'URL', price_mode: '询价', price: '项目制报价', status: 1, hot: true, tags: ['定制', '知识库'], created_at: '2026-08-03' },
     { id: 's_08', category_id: 'c_03', name: '业务流程智能体开发', description: '面向工单、审核、报表、客服等流程的智能体开发与系统集成。', service_type: 'PROJECT', integration_app_id: 'app_agent', access_mode: 'URL', price_mode: '询价', price: '项目制报价', status: 1, tags: ['流程', '集成'], created_at: '2026-08-09' },
-    { id: 's_09', category_id: 'c_04', name: 'AI短剧标准制作套餐', description: '从剧本、分镜到成片的 AI 辅助短剧制作，按集数与时长分档报价。', service_type: 'PROJECT', integration_app_id: 'app_drama', access_mode: 'URL', price_mode: '固定', price: '¥12,800 / 集 起', status: 1, tags: ['成片', '套餐'], created_at: '2026-08-05' },
-    { id: 's_10', category_id: 'c_04', name: '品牌定制短剧共创', description: '面向品牌营销的定制短剧策划、制作与投放素材适配。', service_type: 'PROJECT', integration_app_id: 'app_drama', access_mode: 'URL', price_mode: '询价', price: '按项目报价', status: 1, tags: ['品牌', '共创'], created_at: '2026-09-01' },
+    { id: 's_09', category_id: 'c_03', track: 'enterprise', name: 'AI文档处理与问答', description: '在授权资料范围内检索、问答、提取关键字段与汇总长文，适用于企业制度、产品资料与项目文档。', service_type: 'PROJECT', integration_app_id: 'app_applications', access_mode: 'URL', price_mode: '询价', price: '按使用规模报价', status: 1, tags: ['文档处理', '知识问答'], created_at: '2026-08-05' },
+    { id: 's_10', category_id: 'c_03', track: 'enterprise', name: '企业办公 AI 应用套件', description: '按团队开通办公写作、会议纪要与表格整理等应用，并提供成员使用配置与上手指导。', service_type: 'PROJECT', integration_app_id: 'app_applications', access_mode: 'URL', price_mode: '询价', price: '按开通范围报价', status: 1, tags: ['办公提效', '团队应用'], created_at: '2026-09-01' },
     { id: 's_11', category_id: 'c_03', name: '企业智能体方案咨询', description: 'AI 场景盘点、智能体技术路线规划、投入产出评估与分阶段落地建议。', service_type: 'PROJECT', integration_app_id: 'app_agent', access_mode: 'URL', price_mode: '询价', price: '按项目报价', status: 1, tags: ['规划', '咨询'], created_at: '2026-08-04' },
     { id: 's_12', category_id: 'c_03', name: '智能体私有化部署与运维', description: '智能体与大模型的私有化部署、数据隔离、权限体系与持续运维。', service_type: 'PROJECT', integration_app_id: 'app_agent', access_mode: 'URL', price_mode: '询价', price: '按项目报价', status: 1, tags: ['私有化', '运维'], created_at: '2026-08-18' },
     { id: 's_13', category_id: 'c_01', name: '语音合成与识别服务', description: '语音转写、实时识别与多音色语音合成接口，适用于客服与内容生产。', service_type: 'MODEL_API', integration_app_id: 'app_model', access_mode: 'API', price_mode: '按量', price: '¥0.008 / 分钟 起', status: 0, tags: ['语音'], created_at: '2026-09-12' },
-    { id: 's_14', category_id: 'c_04', name: 'AI短剧素材合规审查', description: '对剧本、肖像、音乐与视频素材提供版权与合规审查支持。', service_type: 'PROJECT', integration_app_id: 'app_drama', access_mode: 'URL', price_mode: '询价', price: '按项目报价', status: 0, tags: ['合规'], created_at: '2026-09-20' }
+    { id: 's_14', category_id: 'c_03', track: 'enterprise', name: 'AI应用部署与权限配置', description: '按组织配置成员权限、数据访问范围和应用部署方式，并提供验收与交接支持。', service_type: 'PROJECT', integration_app_id: 'app_applications', access_mode: 'URL', price_mode: '询价', price: '按部署范围报价', status: 0, tags: ['部署', '权限配置'], created_at: '2026-09-20' }
   ];
 
   /* 9 model_catalog */
@@ -103,7 +102,7 @@
     { id: 'app_model', app_code: 'MODEL-SVC', app_name: 'AI 大模型服务系统', category: 'AI大模型', owner: '模型服务团队', tech_contact: '王工 / wang@example.com', domain: 'model.example.com', base_url: 'https://api.model.example.com', api_version: 'v1', auth_type: 'OAuth 2.0 客户端凭证', sso_issuer: 'https://auth.example.com', sso_client: 'aiyc-model', sso_callback: 'https://www.example.com/api/v1/sso/callback/model', webhook: 'https://www.example.com/api/v1/webhooks/model', secret_ref: 'KMS://aiyc/prod/model-svc', id_rule: '门户 user.id → external_user_id', health_url: '/healthz', health_status: 'healthy', enabled: true, version: '1.2.0', maintain_until: '2027-06-30', mode: 'REST API + OIDC' },
     { id: 'app_gpu', app_code: 'GPU-RENT', app_name: 'GPU 算力租赁系统', category: 'AI算力', owner: '算力运营团队', tech_contact: '刘工 / liu@example.com', domain: 'gpu.example.com', base_url: 'https://api.gpu.example.com', api_version: 'v1', auth_type: 'OAuth 2.0 + 请求签名', sso_issuer: 'https://auth.example.com', sso_client: 'aiyc-gpu', sso_callback: 'https://www.example.com/api/v1/sso/callback/gpu', webhook: 'https://www.example.com/api/v1/webhooks/gpu', secret_ref: 'KMS://aiyc/prod/gpu-rent', id_rule: '门户 user.id → gpu_user_id', health_url: '/api/health', health_status: 'healthy', enabled: true, version: '2.0.1', maintain_until: '2027-12-31', mode: 'REST API + SSO' },
     { id: 'app_agent', app_code: 'AGENT-PRJ', app_name: '智能体项目业务系统', category: 'AI智能体开发', owner: '项目交付团队', tech_contact: '陈工 / chen@example.com', domain: 'agent.example.com', base_url: '', api_version: '—', auth_type: '独立账户', sso_issuer: '', sso_client: '', sso_callback: '', webhook: '', secret_ref: '不保存', id_rule: '暂未建立映射', health_url: '', health_status: 'degraded', enabled: true, version: '—', maintain_until: '待评估', mode: '安全网页跳转' },
-    { id: 'app_drama', app_code: 'DRAMA-SVC', app_name: 'AI短剧业务系统', category: 'AI短剧', owner: '内容制作团队', tech_contact: '周工 / zhou@example.com', domain: 'drama.example.com', base_url: 'https://api.drama.example.com', api_version: 'v1', auth_type: 'OAuth 2.0 客户端凭证', sso_issuer: 'https://auth.example.com', sso_client: 'aiyc-drama', sso_callback: 'https://www.example.com/api/v1/sso/callback/drama', webhook: 'https://www.example.com/api/v1/webhooks/drama', secret_ref: 'KMS://aiyc/prod/drama-svc', id_rule: '门户 user.id → drama_user_id', health_url: '/health', health_status: 'healthy', enabled: true, version: '0.9.3', maintain_until: '2027-03-31', mode: 'REST API + Webhook' },
+    { id: 'app_applications', app_code: 'APPLICATIONS-SVC', app_name: 'AI企业应用系统', category: 'AI智能体开发', track: 'enterprise', owner: '应用交付团队', tech_contact: '周工 / zhou@example.com', domain: 'applications.example.com', base_url: 'https://api.applications.example.com', api_version: 'v1', auth_type: 'OAuth 2.0 客户端凭证', sso_issuer: 'https://auth.example.com', sso_client: 'aiyc-applications', sso_callback: 'https://www.example.com/api/v1/sso/callback/applications', webhook: 'https://www.example.com/api/v1/webhooks/applications', secret_ref: 'KMS://aiyc/prod/applications-svc', id_rule: '门户 user.id → applications_user_id', health_url: '/health', health_status: 'healthy', enabled: true, version: '0.9.3', maintain_until: '2027-03-31', mode: 'REST API + Webhook' },
     { id: 'app_pay', app_code: 'PAY-GW', app_name: '支付网关（预留）', category: '基础能力', owner: '平台研发', tech_contact: '待指定', domain: 'pay.example.com', base_url: 'https://api.pay.example.com', api_version: 'v1', auth_type: 'OAuth 2.0 + 签名', sso_issuer: '', sso_client: '', sso_callback: '', webhook: 'https://www.example.com/api/v1/webhooks/pay', secret_ref: 'KMS://aiyc/prod/pay-gw', id_rule: '订单号幂等键', health_url: '/healthz', health_status: 'down', enabled: false, version: '0.1.0', maintain_until: '待评估', mode: 'REST API + Webhook' }
   ];
 
@@ -111,7 +110,7 @@
   S.integrationCredentials = [
     { id: 'cr_01', app_id: 'app_model', type: 'client_secret', ref: 'KMS://aiyc/prod/model-svc#client_secret', scope: 'model:read model:invoke', rotated_at: '2026-10-15', status: '有效' },
     { id: 'cr_02', app_id: 'app_gpu', type: 'client_secret + 签名密钥', ref: 'KMS://aiyc/prod/gpu-rent#bundle', scope: 'gpu:order gpu:query', rotated_at: '2026-11-02', status: '有效' },
-    { id: 'cr_03', app_id: 'app_drama', type: 'client_secret', ref: 'KMS://aiyc/prod/drama-svc#client_secret', scope: 'drama:project drama:callback', rotated_at: '2026-09-28', status: '即将轮换' },
+    { id: 'cr_03', app_id: 'app_applications', type: 'client_secret', ref: 'KMS://aiyc/prod/applications-svc#client_secret', scope: 'applications:use applications:callback', rotated_at: '2026-09-28', status: '即将轮换' },
     { id: 'cr_04', app_id: 'app_pay', type: 'API Key', ref: 'KMS://aiyc/prod/pay-gw#api_key', scope: 'payment:create payment:refund', rotated_at: '—', status: '未启用' }
   ];
 
@@ -119,7 +118,7 @@
   S.externalIdMap = [
     { id: 'map_01', user_id: 'u_1001', user_name: '张启明', app_id: 'app_gpu', app_name: 'GPU 算力租赁系统', external_id: 'gpu_user_001', status: '已映射', created_at: '2026-08-14' },
     { id: 'map_02', user_id: 'u_1001', user_name: '张启明', app_id: 'app_agent', app_name: '智能体项目业务系统', external_id: 'agent_user_009', status: '已映射', created_at: '2026-08-22' },
-    { id: 'map_03', user_id: 'u_1001', user_name: '张启明', app_id: 'app_drama', app_name: 'AI短剧业务系统', external_id: 'drama_user_005', status: '已映射', created_at: '2026-09-05' },
+    { id: 'map_03', user_id: 'u_1001', user_name: '张启明', app_id: 'app_applications', app_name: 'AI企业应用系统', external_id: 'applications_user_005', status: '已映射', created_at: '2026-09-05' },
     { id: 'map_04', user_id: 'u_1003', user_name: '李薇', app_id: 'app_model', app_name: 'AI 大模型服务系统', external_id: 'model_user_102', status: '已映射', created_at: '2026-08-25' },
     { id: 'map_05', user_id: 'u_1004', user_name: '陈昊', app_id: 'app_gpu', app_name: 'GPU 算力租赁系统', external_id: 'gpu_user_088', status: '已映射', created_at: '2026-09-10' }
   ];
@@ -128,7 +127,7 @@
   S.ssoClients = [
     { id: 'sso_01', client_id: 'aiyc-model', app_id: 'app_model', issuer: 'https://auth.example.com', grant: '授权码 + PKCE', redirect: 'https://model.example.com/oidc/callback', scope: 'openid profile email', token_ttl: '5 分钟（授权码）', status: '启用' },
     { id: 'sso_02', client_id: 'aiyc-gpu', app_id: 'app_gpu', issuer: 'https://auth.example.com', grant: '授权码 + PKCE', redirect: 'https://gpu.example.com/oidc/callback', scope: 'openid profile', token_ttl: '5 分钟（授权码）', status: '启用' },
-    { id: 'sso_03', client_id: 'aiyc-drama', app_id: 'app_drama', issuer: 'https://auth.example.com', grant: '授权码 + PKCE', redirect: 'https://drama.example.com/oidc/callback', scope: 'openid profile', token_ttl: '5 分钟（授权码）', status: '启用' }
+    { id: 'sso_03', client_id: 'aiyc-applications', app_id: 'app_applications', issuer: 'https://auth.example.com', grant: '授权码 + PKCE', redirect: 'https://applications.example.com/oidc/callback', scope: 'openid profile', token_ttl: '5 分钟（授权码）', status: '启用' }
   ];
 
   /* 14 orders / 15 order_items / 16 payment_transactions */
@@ -136,7 +135,7 @@
     { id: 'o_01', order_no: 'AYC202611190001', user_id: 'u_1001', user_name: '张启明', tenant_id: null, item: 'GPU 按需算力租赁 · RTX PRO 6000 × 1', category: 'AI算力', total_amount: 4280, status: '已确认', payment_status: '已支付', created_at: '2026-11-19 10:24', source: '门户申请' },
     { id: 'o_02', order_no: 'AYC202611180007', user_id: 'u_1001', user_name: '张启明', tenant_id: null, item: '通用对话大模型 API · 资源包', category: 'AI大模型', total_amount: 599, status: '已完成', payment_status: '已支付', created_at: '2026-11-18 15:02', source: '门户下单' },
     { id: 'o_03', order_no: 'AYC202611120014', user_id: 'u_1003', user_name: '李薇', tenant_id: 't_2001', item: '企业知识助手定制开发 · 一期', category: 'AI智能体开发', total_amount: 86000, status: '进行中', payment_status: '部分支付', created_at: '2026-11-12 09:41', source: '商务合同' },
-    { id: 'o_04', order_no: 'AYC202611080003', user_id: 'u_1004', user_name: '陈昊', tenant_id: 't_2002', item: 'AI短剧标准制作套餐 · 6 集', category: 'AI短剧', total_amount: 76800, status: '进行中', payment_status: '已支付', created_at: '2026-11-08 14:18', source: '商务合同' },
+    { id: 'o_04', order_no: 'AYC202611080003', user_id: 'u_1004', user_name: '陈昊', tenant_id: 't_2002', item: 'AI文档处理与问答 · 企业开通', category: 'AI智能体开发', track: 'enterprise', total_amount: 76800, status: '进行中', payment_status: '已支付', created_at: '2026-11-08 14:18', source: '商务合同' },
     { id: 'o_05', order_no: 'AYC202611050009', user_id: 'u_1001', user_name: '张启明', tenant_id: null, item: 'GPU 按需算力租赁 · L40S × 1', category: 'AI算力', total_amount: 3380, status: '待审核', payment_status: '待支付', created_at: '2026-11-05 17:36', source: '门户申请' },
     { id: 'o_06', order_no: 'AYC202610290012', user_id: 'u_1005', user_name: '王芳', tenant_id: null, item: '多模态视觉理解服务 · 调用包', category: 'AI大模型', total_amount: 1290, status: '已完成', payment_status: '已支付', created_at: '2026-10-29 11:20', source: '门户下单' },
     { id: 'o_07', order_no: 'AYC202610220005', user_id: 'u_1001', user_name: '张启明', tenant_id: null, item: '企业智能体方案咨询', category: 'AI智能体开发', total_amount: 0, status: '待报价', payment_status: '无需支付', created_at: '2026-10-22 08:55', source: '商务咨询' },
@@ -156,7 +155,7 @@
   /* 18 leads */
   S.leads = [
     { id: 'l_01', company: '华筑数字科技有限公司', contact: '李薇', phone: '137****4412', type: 'AI智能体开发', demand: '希望建设企业内部知识助手，并对接现有项目管理系统。', budget: '10—30 万', status: '跟进中', owner: '商务 A', created_at: '2026-11-18' },
-    { id: 'l_02', company: '星途文化传媒有限公司', contact: '陈昊', phone: '186****9033', type: 'AI短剧', demand: '计划制作 12 集品牌短剧，需要报价与交付周期。', budget: '5—15 万', status: '已转化', owner: '商务 B', created_at: '2026-11-15' },
+    { id: 'l_02', company: '星途文化传媒有限公司', contact: '陈昊', phone: '186****9033', type: 'AI智能体开发', track: 'enterprise', demand: '计划为市场与客服团队开通文档摘要、资料问答与办公写作应用，需要开通方案和报价。', budget: '5—15 万', status: '已转化', owner: '商务 B', created_at: '2026-11-15' },
     { id: 'l_03', company: '蓝海智算研究院', contact: '赵磊', phone: '188****2250', type: 'AI算力', demand: '需要 4 卡 H100 连续租用 3 个月，询问网络与运维保障。', budget: '30 万以上', status: '待联系', owner: '商务 A', created_at: '2026-11-14' },
     { id: 'l_04', company: '个人开发者', contact: '王芳', phone: '135****7781', type: 'AI大模型', demand: '咨询模型 API 计费方式与免费额度。', budget: '1 万以下', status: '已关闭', owner: '商务 B', created_at: '2026-11-10' },
     { id: 'l_05', company: '某工程设计院', contact: '孙先生', phone: '133****5512', type: 'AI智能体开发', demand: '图纸审查辅助智能体，需私有化部署。', budget: '待评估', status: '待联系', owner: '未分配', created_at: '2026-11-09' },
@@ -180,10 +179,10 @@
   /* 20 webhook_events */
   S.webhookEvents = [
     { id: 'EVT-20261119001', app_id: 'app_gpu', event: 'gpu.order.allocated', order_no: 'AYC202611190001', payload: '{"instance":"gpu-ins-8821","status":"allocated"}', signature: '已验证', retry: 0, status: '已处理', time: '2026-11-19 14:47:03' },
-    { id: 'EVT-20261119002', app_id: 'app_drama', event: 'drama.project.updated', order_no: 'AYC202611080003', payload: '{"stage":"分镜确认","progress":45}', signature: '已验证', retry: 0, status: '已处理', time: '2026-11-19 11:22:40' },
+    { id: 'EVT-20261119002', app_id: 'app_applications', event: 'applications.project.updated', order_no: 'AYC202611080003', payload: '{"stage":"试用验收","progress":45}', signature: '已验证', retry: 0, status: '已处理', time: '2026-11-19 11:22:40' },
     { id: 'EVT-20261118003', app_id: 'app_model', event: 'model.quota.warning', order_no: 'AYC202611180007', payload: '{"usage_pct":82}', signature: '已验证', retry: 0, status: '已处理', time: '2026-11-18 19:06:12' },
     { id: 'EVT-20261118004', app_id: 'app_gpu', event: 'gpu.order.rejected', order_no: 'AYC202611050009', payload: '{"reason":"库存待补充"}', signature: '已验证', retry: 1, status: '已处理', time: '2026-11-18 09:15:33' },
-    { id: 'EVT-20261117005', app_id: 'app_drama', event: 'drama.project.delivered', order_no: '—', payload: '{"episodes":6}', signature: '签名不匹配', retry: 3, status: '已丢弃', time: '2026-11-17 16:41:02' },
+    { id: 'EVT-20261117005', app_id: 'app_applications', event: 'applications.project.delivered', order_no: '—', payload: '{"applications":3}', signature: '签名不匹配', retry: 3, status: '已丢弃', time: '2026-11-17 16:41:02' },
     { id: 'EVT-20261116006', app_id: 'app_model', event: 'model.usage.daily', order_no: '—', payload: '{"calls":18240}', signature: '已验证', retry: 0, status: '已处理', time: '2026-11-16 02:00:18' },
     { id: 'EVT-20261115007', app_id: 'app_gpu', event: 'gpu.resource.released', order_no: 'AYC202610110018', payload: '{"instance":"gpu-ins-7710"}', signature: '已验证', retry: 0, status: '待重试', time: '2026-11-15 23:12:09' }
   ];
@@ -218,7 +217,7 @@
   ];
   S.projects = [
     { id: 'pr_01', user_id: 'u_1001', name: '企业知识助手需求咨询', type: 'AI智能体开发', app_id: 'app_agent', stage: '需求评估', progress: 20, status: '进行中', created_at: '2026-11-16', owner: '商务 A' },
-    { id: 'pr_02', user_id: 'u_1001', name: '品牌短剧制作咨询', type: 'AI短剧', app_id: 'app_drama', stage: '方案沟通', progress: 35, status: '进行中', created_at: '2026-11-08', owner: '商务 B' },
+    { id: 'pr_02', user_id: 'u_1001', name: '企业办公 AI 应用开通咨询', type: 'AI智能体开发', track: 'enterprise', app_id: 'app_applications', stage: '方案沟通', progress: 35, status: '进行中', created_at: '2026-11-08', owner: '商务 B' },
     { id: 'pr_03', user_id: 'u_1001', name: 'GPU 季度资源预留', type: 'AI算力', app_id: 'app_gpu', stage: '已归档', progress: 100, status: '已完成', created_at: '2026-09-14', owner: '算力运营' }
   ];
 
@@ -228,7 +227,7 @@
     { id: 'ct_02', type: 'Banner', title: 'GPU 算力资源上新 · 支持按小时租用', position: '首页算力区', status: '已发布', updated_at: '2026-11-15 10:20', operator: '运营编辑' },
     { id: 'ct_03', type: '新闻', title: '智算云创AICloud门户建设方案 V1.0 正式立项', position: '关于我们', status: '已发布', updated_at: '2026-11-12 09:00', operator: '运营编辑' },
     { id: 'ct_04', type: '案例', title: '某企业知识助手落地实践', position: '智能体开发栏目', status: '已发布', updated_at: '2026-11-08 14:40', operator: '运营编辑' },
-    { id: 'ct_05', type: '案例', title: '品牌短剧 6 集交付案例', position: 'AI短剧栏目', status: '草稿', updated_at: '2026-11-19 20:11', operator: '运营编辑' },
+    { id: 'ct_05', type: '案例', title: '企业文档问答应用开通案例', position: 'AI企业应用栏目', status: '草稿', updated_at: '2026-11-19 20:11', operator: '运营编辑' },
     { id: 'ct_06', type: '页面', title: '用户协议 / 隐私政策', position: '页脚', status: '待审核', updated_at: '2026-11-17 16:05', operator: '法务（待确认）' }
   ];
 
@@ -237,14 +236,14 @@
     { id: 'case_01', category: '智能体开发', title: '工程企业知识助手', desc: '整合制度文档与项目资料，实现自然语言检索与问答。', tag: '知识库 / RAG', theme: 'grad-blue' },
     { id: 'case_02', category: '智能体开发', title: '合同审核流程智能体', desc: '自动提取关键条款并生成风险提示，缩短初审耗时。', tag: '流程自动化', theme: 'grad-violet' },
     { id: 'case_03', category: '智能体开发', title: '客服工单分类助手', desc: '对接工单系统，自动归类与生成回复建议。', tag: '客服 / 分类', theme: 'grad-cyan' },
-    { id: 'case_04', category: 'AI短剧', title: '品牌定制短剧 · 6 集', desc: '从剧本到成片的 AI 辅助制作，含统一视觉风格控制。', tag: '品牌营销', theme: 'grad-orange' },
-    { id: 'case_05', category: 'AI短剧', title: '科普系列短剧 · 12 集', desc: '面向科普传播场景的低成本、短周期内容生产。', tag: '科普内容', theme: 'grad-blue' },
+    { id: 'case_04', category: 'AI智能体开发', track: 'enterprise', title: '客服团队文档问答', desc: '开通企业资料问答应用，按成员权限检索商品说明与标准答复。', tag: '知识问答', theme: 'grad-orange' },
+    { id: 'case_05', category: 'AI智能体开发', track: 'enterprise', title: '办公团队纪要与表格整理', desc: '配置会议纪要和表格整理应用，提取待办事项并归集到统一模板。', tag: '办公提效', theme: 'grad-blue' },
     { id: 'case_06', category: '智能体开发', title: '企业私有化智能体部署', desc: '内网隔离部署、权限分级与运维托管一体化交付。', tag: '私有化', theme: 'grad-green' }
   ];
   S.partners = [
     { name: '模型供应商 A', type: '模型' }, { name: '模型供应商 B', type: '模型' },
     { name: '华东算力中心', type: '算力' }, { name: 'GPU 资源合作方', type: '算力' },
-    { name: '内容制作伙伴', type: '技术' }, { name: '系统集成伙伴', type: '技术' }
+    { name: 'AI应用生态伙伴', type: '技术' }, { name: '系统集成伙伴', type: '技术' }
   ];
 
   /* 运营统计（方案 3.4 运营看板） */
@@ -260,10 +259,9 @@
       { m: '9月', a: 78, b: 52 }, { m: '10月', a: 92, b: 63 }, { m: '11月', a: 118, b: 86 }
     ],
     distribution: [
-      { name: 'AI算力', pct: 42, color: '#1b5cff' },
       { name: 'AI大模型', pct: 28, color: '#7c4dff' },
-      { name: 'AI智能体开发', pct: 18, color: '#37b6e9' },
-      { name: 'AI短剧', pct: 12, color: '#e7ecf7' }
+      { name: 'AI算力', pct: 42, color: '#1b5cff' },
+      { name: 'AI智能体开发', pct: 30, color: '#37b6e9' }
     ],
     visits: { pv: '18,642', uv: '6,318', conv: '3.24%', avg: '2分18秒' }
   };

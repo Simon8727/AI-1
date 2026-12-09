@@ -1,5 +1,5 @@
 /* 智算云创AICloud平台 · 前台门户
-   对应方案 3.1 一级导航 / 3.2 首页布局 / 2.1 四大核心业务方向 */
+   对应方案 3.1 一级导航 / 3.2 首页布局 / 2.1 三大核心业务方向 */
 (function () {
   'use strict';
   const A = window.AIYC;
@@ -20,8 +20,9 @@
 
   function serviceCard(s) {
     const c = cat(s.category_id);
+    const icon = isEnterpriseApplication(s) ? 'grid' : (c ? c.icon : 'package');
     return '<div class="tile">' +
-      '<div class="row between"><span class="icon-box sm">' + I(c ? c.icon : 'package', 17) + '</span>' + (s.hot ? A.pill('推荐', 'blue') : '') + '</div>' +
+      '<div class="row between"><span class="icon-box sm">' + I(icon, 17) + '</span>' + (s.hot ? A.pill('推荐', 'blue') : '') + '</div>' +
       '<h4 class="h4">' + esc(s.name) + '</h4><p>' + esc(s.description) + '</p>' +
       '<div class="row wrap mt16" style="gap:6px">' + (s.tags || []).map(function (t) { return '<span class="pill p-gray">' + esc(t) + '</span>'; }).join('') + '</div>' +
       '<div class="price-line"><div><div class="price">' + esc(s.price) + '</div><div class="tiny muted">' + esc(s.price_mode) + ' · ' + esc(s.access_mode) + '</div></div>' +
@@ -41,9 +42,11 @@
   }
 
   function caseCard(c) {
-    const ic = { '智能体开发': 'bot', 'AI短剧': 'film' }[c.category] || 'layers';
+    const enterprise = c.category === 'AI智能体开发' && c.track === ENTERPRISE_APPLICATIONS.track;
+    const category = enterprise ? ENTERPRISE_APPLICATIONS.name : c.category;
+    const ic = enterprise ? 'grid' : ({ '智能体开发': 'bot', 'AI智能体开发': 'bot' }[c.category] || 'layers');
     return '<div class="card case-card card-hover"><div class="case-cover" style="background:' + (THEME[c.theme] || THEME['grad-blue']) + ';color:#fff">' + I(ic, 56) + '</div>' +
-      '<div class="case-body"><div class="row between"><span class="tiny muted">' + esc(c.category) + '</span>' + A.pill(c.tag, 'blue') + '</div>' +
+      '<div class="case-body"><div class="row between"><span class="tiny muted">' + esc(category) + '</span>' + A.pill(c.tag, 'blue') + '</div>' +
       '<div class="h4 mt10">' + esc(c.title) + '</div><p class="small muted mt6">' + esc(c.desc) + '</p></div></div>';
   }
 
@@ -53,22 +56,27 @@
     { category: 'c_01', name: 'AI大模型', href: '#/models', mark: 'business-mark-model.webp', tone: 'purple',
       desc: '浏览模型目录、能力、计费和 API 接入方式。', tags: ['模型目录', '能力对比', 'API 接入'] },
     { category: 'c_03', name: 'AI智能体开发', href: '#/agents', mark: 'business-mark-agent.webp', tone: 'rose',
-      desc: '了解智能体的定制开发、项目交付与持续维护。', tags: ['需求提交', '项目制交付', '案例展示'] },
-    { category: 'c_04', name: 'AI短剧', href: '#/drama', mark: 'business-mark-drama.webp', tone: 'orange',
-      desc: '了解 AI 短剧从剧本到成片的制作流程和合作方案。', tags: ['剧本到成片', '合作套餐', '案例展示'] }
+      desc: '了解智能体定制开发与企业应用，查看项目交付和应用开通方式。', tags: ['智能体定制', 'AI企业应用', '项目交付'] }
   ];
+  const ENTERPRISE_APPLICATIONS = {
+    category: 'c_03', track: 'enterprise', name: 'AI企业应用', path: '/agents/enterprise-applications',
+    mark: 'business-mark-applications.webp', tone: 'orange'
+  };
+
+  function isEnterpriseApplication(service) {
+    return service.category_id === ENTERPRISE_APPLICATIONS.category && service.track === ENTERPRISE_APPLICATIONS.track;
+  }
 
   function businessMark(business) {
     return '<span class="home-service-icon"><img src="assets/' + business.mark + '" width="256" height="256" alt="" decoding="async"></span>';
   }
 
-  function businessDetailStart(category, fallbackIcon) {
-    const business = CORE.find(function (item) { return item.category === category; });
+  function businessDetailStart(category, fallbackIcon, business = CORE.find(function (item) { return item.category === category; })) {
     if (business) return '<div class="detail-hero home-tone-' + business.tone + '">' + businessMark(business);
     return '<div class="detail-hero"><span class="icon-box grad" style="width:58px;height:58px;border-radius:16px">' + I(fallbackIcon, 28) + '</span>';
   }
 
-  /* 首页主按钮：平滑滚动到四大核心入口区（不引入非页面 hash） */
+  /* 首页主按钮：平滑滚动到三大核心入口区（不引入非页面 hash） */
   act('scroll-cores', function () {
     const el = document.getElementById('cores');
     if (!el) return;
@@ -77,22 +85,83 @@
     el.scrollIntoView({ behavior: reduced ? 'instant' : 'smooth', block: 'start' });
   });
 
-  act('hero-motion', function (button) {
-    const paused = button.closest('.home-hero').classList.toggle('is-motion-paused');
-    st().ui.heroMotionPaused = paused;
-    S.save();
-    button.setAttribute('aria-pressed', String(paused));
-    button.title = paused ? '播放云朵动效' : '暂停云朵动效';
-    button.innerHTML = I(paused ? 'play' : 'pause', 18);
-  });
+  function mountHeroVideo(root) {
+    const video = root.querySelector('.hero-video');
+    const button = root.querySelector('.hero-motion-toggle');
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const mobile = window.matchMedia('(max-width: 720px)');
+    video.muted = true;
+
+    function updateButton() {
+      const label = video.paused ? '播放首页视频' : '暂停首页视频';
+      if (button.title === label) return;
+      button.title = label;
+      button.setAttribute('aria-label', label);
+      button.innerHTML = I(video.paused ? 'play' : 'pause', 18);
+    }
+
+    function releaseVideo() {
+      video.pause();
+      video.classList.remove('is-visible');
+      if (video.hasAttribute('src')) {
+        video.removeAttribute('src');
+        video.load();
+      }
+      updateButton();
+    }
+
+    function syncPlayback() {
+      if (reduced.matches) {
+        releaseVideo();
+        return;
+      }
+
+      const source = mobile.matches ? 'assets/hero-sky-blue-mobile.mp4' : 'assets/hero-sky-blue.mp4';
+      const paused = st().ui.heroMotionPaused === true;
+      if (video.getAttribute('src') !== source) {
+        releaseVideo();
+        button.hidden = false;
+        if (paused) return;
+        video.src = source;
+      }
+
+      if (paused) video.pause();
+      else video.play().catch(updateButton);
+      updateButton();
+    }
+
+    video.addEventListener('playing', function () {
+      video.classList.add('is-visible');
+      updateButton();
+    });
+    video.addEventListener('pause', updateButton);
+    video.addEventListener('error', function () {
+      if (!video.error) return;
+      video.classList.remove('is-visible');
+      button.hidden = true;
+    });
+    button.addEventListener('click', function () {
+      st().ui.heroMotionPaused = !video.paused;
+      S.save();
+      syncPlayback();
+    });
+    reduced.addEventListener('change', syncPlayback);
+    mobile.addEventListener('change', syncPlayback);
+    syncPlayback();
+
+    return function () {
+      reduced.removeEventListener('change', syncPlayback);
+      mobile.removeEventListener('change', syncPlayback);
+      releaseVideo();
+    };
+  }
 
   /* ==================== 首页 ==================== */
   reg('/', function () {
     const s = st();
-    const motionPaused = s.ui.heroMotionPaused === true;
 
     const coreNav = '<section class="home-section home-services" id="cores" aria-labelledby="home-services-title"><div class="container">' +
-      '<div class="section-head"><h2 class="h2" id="home-services-title" tabindex="-1">四大核心业务</h2>' +
+      '<div class="section-head"><h2 class="h2" id="home-services-title" tabindex="-1">三大核心业务</h2>' +
       '<p class="muted">查看服务目录、计费与申请方式</p></div>' +
       '<div class="home-service-grid">' + CORE.map(function (c) {
         return '<a class="home-service-card home-tone-' + c.tone + '" href="' + c.href + '">' +
@@ -105,19 +174,18 @@
       '</div></section>';
 
     const html =
-      '<section class="home-hero' + (motionPaused ? ' is-motion-paused' : '') + '">' +
+      '<section class="home-hero">' +
       '<div class="home-hero-art" aria-hidden="true"><div class="hero-scene"><picture>' +
       '<source media="(max-width: 720px)" srcset="assets/ai-cloud-hero-mobile.webp" width="880" height="660">' +
       '<img src="assets/ai-cloud-hero.webp" width="2048" height="768" alt="" fetchpriority="high">' +
-      '</picture><span class="hero-cloud hero-cloud--far"></span>' +
-      '<span class="hero-cloud hero-cloud--near"></span></div></div>' +
+      '</picture><video class="hero-video" muted playsinline loop preload="none"></video></div></div>' +
       '<div class="container home-hero-inner"><div class="home-hero-copy">' +
       '<h1 aria-label="智算云创AICloud"><span>智算云创</span><span>AICloud</span></h1><p class="home-hero-tagline">一个入口，连接 AI 能力</p>' +
-      '<p class="home-hero-description">从 GPU 算力与大模型接入，到智能体开发与 AI 短剧制作，为企业项目找到合适的服务。</p>' +
-      '<div class="home-hero-actions"><button class="btn btn-primary btn-lg" data-action="scroll-cores">探索四大核心业务' + I('arrowRight', 17) + '</button>' +
+      '<p class="home-hero-description">为企业提供 GPU 算力租赁、大模型接入和智能体开发，支持 AI 企业应用开通。</p>' +
+      '<div class="home-hero-actions"><button class="btn btn-primary btn-lg" data-action="scroll-cores">探索三大核心业务' + I('arrowRight', 17) + '</button>' +
       '<button class="btn btn-outline btn-lg" data-action="consult" data-type="综合咨询">商务咨询' + I('headset', 17) + '</button></div>' +
-      '</div></div><button type="button" class="hero-motion-toggle" data-action="hero-motion" aria-label="暂停云朵动效" aria-pressed="' + motionPaused + '" title="' +
-      (motionPaused ? '播放云朵动效' : '暂停云朵动效') + '">' + I(motionPaused ? 'play' : 'pause', 18) + '</button></section>' +
+      '</div></div><button type="button" class="hero-motion-toggle" aria-label="播放首页视频" title="播放首页视频">' +
+      I('play', 18) + '</button></section>' +
       coreNav +
       '<section class="home-section home-partners"><div class="container">' + A.sectionHead('', '合作伙伴与技术生态',
         '模型供应商、算力合作方与技术服务伙伴按统一接入规范纳入平台，各业务系统独立部署、独立升级、独立管理自身业务数据。') +
@@ -127,7 +195,7 @@
         '<div class="cta-band mt32"><div><h2 class="h2">准备好接入 AI 能力了吗？</h2><p>提交需求，由商务团队在一个工作日内与您对接方案与报价。</p></div>' +
         '<button class="btn btn-lg" data-action="consult" data-type="综合咨询">提交合作需求' + I('arrowRight', 17) + '</button></div>' +
         '</div></section>';
-    return { html: html, title: '首页' };
+    return { html: html, title: '首页', mount: mountHeroVideo };
   });
 
   /* ==================== AI大模型 ==================== */
@@ -209,11 +277,23 @@
   /* ==================== AI智能体开发 ==================== */
   reg('/agents', function () {
     const s = st();
+    const services = s.serviceCatalog.filter(function (item) {
+      return item.category_id === 'c_03' && item.status === 1 && !isEnterpriseApplication(item);
+    });
+    const cases = s.cases.filter(function (item) {
+      return ['AI智能体开发', '智能体开发'].includes(item.category) && item.track !== ENTERPRISE_APPLICATIONS.track;
+    });
     const html = '<section class="section"><div class="container">' +
       businessDetailStart('c_03', 'bot') +
       '<div class="grow"><span class="eyebrow">AGENT DEVELOPMENT</span><h1 class="h2 mt6">AI智能体开发</h1>' +
-      '<p class="muted mt6">以项目方式交付的定制开发服务 · 门户只负责介绍、案例、需求收集与商务对接</p></div>' +
+      '<p class="muted mt6">为企业定制智能体并对接现有系统，提供项目交付、持续维护与企业应用开通。</p></div>' +
       '<button class="btn btn-primary" data-action="consult" data-type="AI智能体开发">提交开发需求' + I('send', 16) + '</button></div>' +
+
+      '<section class="enterprise-applications-entry mt24" aria-labelledby="enterprise-applications-title">' +
+      businessDetailStart('c_03', 'grid', ENTERPRISE_APPLICATIONS) +
+      '<div class="grow service-detail-copy"><h2 class="h3" id="enterprise-applications-title">' + ENTERPRISE_APPLICATIONS.name + '</h2>' +
+      '<p class="muted mt6">按需开通文档处理、知识问答和办公提效等可配置的企业应用。</p></div>' +
+      '<a class="btn btn-outline" href="#' + ENTERPRISE_APPLICATIONS.path + '">查看AI企业应用' + I('chevron', 16) + '</a></div></section>' +
 
       '<div class="mt32">' + A.sectionHead('能力范围', '我们能交付什么', '智能体开发是一项对外业务服务，但门户不建设可视化工作流编辑器或 Agent 自主编排平台。') +
       '<div class="grid g4">' + [
@@ -228,8 +308,11 @@
         return '<div class="step"><div class="step-no">' + (i + 1) + '</div><h4 class="h4">' + x[0] + '</h4><p>' + x[1] + '</p></div>';
       }).join('') + '</div></div>' +
 
+      '<div class="mt32">' + A.sectionHead('', '智能体开发服务', '查看定制开发与系统集成方案。') +
+      (services.length ? '<div class="grid g3">' + services.map(serviceCard).join('') + '</div>' : A.empty('暂无可申请的智能体开发服务', 'bot')) + '</div>' +
+
       '<div class="mt32">' + A.sectionHead('服务案例', '典型交付场景', '案例为方案原型示例内容，正式上线前由内容管理后台维护。') +
-      '<div class="grid g3">' + s.cases.filter(function (c) { return c.category === '智能体开发'; }).map(caseCard).join('') + '</div></div>' +
+      '<div class="grid g3">' + cases.map(caseCard).join('') + '</div></div>' +
 
       '<div class="cta-band mt32"><div><h2 class="h2">有具体的智能体需求？</h2><p>提交需求后由商务团队对接，项目进度以外部项目系统为准。</p></div>' +
       '<button class="btn btn-lg" data-action="consult" data-type="AI智能体开发">提交开发需求' + I('arrowRight', 17) + '</button></div>' +
@@ -237,51 +320,52 @@
     return { html: html, title: 'AI智能体开发' };
   });
 
-  /* ==================== AI短剧 ==================== */
-  reg('/drama', function () {
+  /* ==================== AI企业应用 ==================== */
+  reg(ENTERPRISE_APPLICATIONS.path, function () {
     const s = st();
-    const plans = s.serviceCatalog.filter(function (x) { return x.category_id === 'c_04' && x.status === 1; });
+    const applications = s.serviceCatalog.filter(function (item) { return isEnterpriseApplication(item) && item.status === 1; });
+    const cases = s.cases.filter(function (item) { return item.category === 'AI智能体开发' && item.track === ENTERPRISE_APPLICATIONS.track; });
     const html = '<section class="section"><div class="container">' +
-      businessDetailStart('c_04', 'film') +
-      '<div class="grow"><span class="eyebrow">AI SHORT DRAMA</span><h1 class="h2 mt6">AI短剧</h1>' +
-      '<p class="muted mt6">AI 辅助短剧制作服务 · 首期不自研视频生成引擎，通过外部短剧系统或第三方服务接入</p></div>' +
-      '<button class="btn btn-primary" data-action="consult" data-type="AI短剧">咨询合作' + I('headset', 16) + '</button></div>' +
+      '<nav class="crumb" aria-label="面包屑"><a href="#/">首页</a> / <a href="#/agents">AI智能体开发</a> / <span aria-current="page">' + ENTERPRISE_APPLICATIONS.name + '</span></nav>' +
+      businessDetailStart('c_03', 'grid', ENTERPRISE_APPLICATIONS) +
+      '<div class="grow service-detail-copy"><span class="eyebrow">ENTERPRISE AI APPLICATIONS</span><h1 class="h2 mt6">' + ENTERPRISE_APPLICATIONS.name + '</h1>' +
+      '<p class="muted mt6">为日常业务选用可配置的 AI 应用，从处理文档、查找知识到整理表格与起草内容。</p></div>' +
+      '<button class="btn btn-primary" data-action="consult" data-type="' + ENTERPRISE_APPLICATIONS.name + '">咨询企业应用' + I('headset', 16) + '</button></div>' +
 
-      '<div class="mt32">' + A.sectionHead('制作能力', '从剧本到成片的一体化服务') +
+      '<div class="mt32">' + A.sectionHead('', '应用场景') +
       '<div class="grid g4">' + [
-        ['file', '剧本与分镜', '脚本创作、分镜拆解与风格设定'],
-        ['image', '视觉生成', '角色一致性、场景与镜头生成'],
-        ['video', '成片制作', '剪辑、配乐、字幕与多版本输出'],
-        ['shieldCheck', '合规审查', '肖像、剧本、音乐与素材版权核查']
-      ].map(function (x) { return '<div class="tile"><span class="icon-box violet">' + I(x[0], 21) + '</span><h4 class="h4">' + x[1] + '</h4><p>' + x[2] + '</p></div>'; }).join('') + '</div></div>' +
+        ['file', '文档智能处理', '提取文档和表单中的关键信息，生成摘要或结构化结果。'],
+        ['book', '企业知识问答', '基于授权的企业资料查找答案，并提供来源供核对。'],
+        ['grid', '办公提效', '整理表格、汇总会议纪要和待办事项，辅助生成日常报表。'],
+        ['edit', '内容撰写辅助', '根据业务资料起草产品介绍、营销文案和客户答复。']
+      ].map(function (x) { return '<div class="tile"><span class="icon-box">' + I(x[0], 21) + '</span><h3 class="h4">' + x[1] + '</h3><p>' + x[2] + '</p></div>'; }).join('') + '</div></div>' +
 
-      '<div class="mt32">' + A.sectionHead('服务套餐', '按项目规模选择合作方式') +
-      '<div class="grid g2">' + plans.map(serviceCard).join('') + '</div></div>' +
+      '<div class="mt32">' + A.sectionHead('', '企业应用目录', '查看服务内容、计费与接入方式。') +
+      (applications.length ? '<div class="grid g2">' + applications.map(serviceCard).join('') + '</div>' : A.empty('暂无可申请的企业应用', 'grid')) + '</div>' +
 
-      '<div class="mt32">' + A.sectionHead('案例展示', '近期交付示例') +
-      '<div class="grid g2">' + s.cases.filter(function (c) { return c.category === 'AI短剧'; }).map(caseCard).join('') + '</div></div>' +
+      '<div class="mt32">' + A.sectionHead('', '应用案例示例') +
+      (cases.length ? '<div class="grid g2">' + cases.map(caseCard).join('') + '</div>' : A.empty('暂无应用案例', 'grid')) + '</div>' +
 
-      '<div class="alert warn mt32">' + I('alert') + '<span><b>版权与标识</b> · AI短剧涉及人物肖像、剧本、图片、音乐与视频素材版权，以及 AI 生成合成内容标识要求。具体适用范围由专业法律和合规人员结合运营模式确认。</span></div>' +
+      '<div class="alert info mt32">' + I('info') + '<span>当前为演示目录。申请和咨询记录保存在当前浏览器，可在演示后台查看。正式开通前需确认数据权限、部署方式与人工复核要求。</span></div>' +
       '</div></section>';
-    return { html: html, title: 'AI短剧' };
+    return { html: html, title: ENTERPRISE_APPLICATIONS.name };
   });
 
-  /* ==================== 旧版「企业服务」入口：已并入四大核心业务 ==================== */
+  /* ==================== 旧版「企业服务」入口：已并入三大核心业务 ==================== */
   reg('/enterprise', function () {
     const html = '<section class="section"><div class="container">' +
       '<div class="card card-pad" style="max-width:760px;margin:0 auto;text-align:center">' +
       '<span class="icon-box grad" style="margin:0 auto 16px;width:52px;height:52px">' + I('grid', 25) + '</span>' +
-      '<h1 class="h2">平台已聚焦四大核心业务</h1>' +
-      '<p class="muted mt10">原「企业服务」栏目不再单独设置，相关服务已分别归入 AI算力、AI大模型、AI智能体开发与 AI短剧。</p>' +
-      '<div class="grid g4 mt24">' + [
-        ['cpu', 'AI算力', '#/gpu'], ['cube', 'AI大模型', '#/models'],
-        ['bot', 'AI智能体开发', '#/agents'], ['film', 'AI短剧', '#/drama']
+      '<h1 class="h2">三大核心业务</h1>' +
+      '<p class="muted mt10">根据需求进入 AI算力、AI大模型或 AI智能体开发。</p>' +
+      '<div class="grid g3 mt24">' + [
+        ['cpu', 'AI算力', '#/gpu'], ['cube', 'AI大模型', '#/models'], ['bot', 'AI智能体开发', '#/agents']
       ].map(function (x) {
         return '<a class="mini-card" href="' + x[2] + '" style="text-align:center"><span class="icon-box sm" style="margin:0 auto 8px">' + I(x[0], 17) + '</span><span class="h4" style="font-size:13px">' + x[1] + '</span></a>';
       }).join('') + '</div>' +
       '<div class="row mt24" style="gap:8px;justify-content:center"><a class="btn btn-outline" href="#/">返回首页</a>' +
       '<button class="btn btn-primary" data-action="consult" data-type="综合咨询">商务咨询</button></div></div></div></section>';
-    return { html: html, title: '四大核心业务' };
+    return { html: html, title: '三大核心业务' };
   });
 
   /* ==================== 关于我们 ==================== */
@@ -295,7 +379,7 @@
       '<div class="divider"></div><div class="grid g2">' + [
         ['正式定位', 'AI资源与服务综合门户'], ['建设模式', 'A：综合门户网站'],
         ['主要客户', '个人 / 企业 / 政府及机构'], ['首期访问', '公有云网页'],
-        ['核心业务', 'AI算力 / AI大模型 / AI智能体开发 / AI短剧'], ['业务接入', 'API / SSO / 安全网页跳转']
+        ['核心业务', CORE.map(function (item) { return item.name; }).join(' / ')], ['业务接入', 'API / SSO / 安全网页跳转']
       ].map(function (x) { return '<div><div class="tiny muted">' + x[0] + '</div><div class="h4 mt6">' + x[1] + '</div></div>'; }).join('') + '</div></div>' +
       '<div class="grid" style="gap:16px"><div class="card card-pad"><h3 class="h3 mb16">联系方式</h3>' +
       '<ul class="checklist">' + [
@@ -325,11 +409,17 @@
     if (!s) return { html: '<div class="container section">' + A.empty('服务不存在或已下架') + '</div>', title: '服务详情' };
     const a = app(s.integration_app_id);
     const c = cat(s.category_id);
-    const related = st().serviceCatalog.filter(function (x) { return x.category_id === s.category_id && x.id !== s.id && x.status === 1; }).slice(0, 3);
+    const business = CORE.find(function (item) { return item.category === s.category_id; });
+    const enterprise = isEnterpriseApplication(s);
+    const related = st().serviceCatalog.filter(function (item) {
+      return item.category_id === s.category_id && item.id !== s.id && item.status === 1 && isEnterpriseApplication(item) === enterprise;
+    }).slice(0, 3);
     const html = '<section class="section"><div class="container">' +
-      '<div class="crumb"><a href="#/">首页</a> / <a href="#/' + ({ c_01: 'models', c_02: 'gpu', c_03: 'agents', c_04: 'drama' }[s.category_id]) + '">' + esc(c.name) + '</a> / 服务详情</div>' +
-      businessDetailStart(s.category_id, c.icon) +
-      '<div class="grow"><div class="row wrap" style="gap:8px">' + A.pill(c.name, 'blue') + A.pill(s.access_mode, s.access_mode === 'API' ? 'blue' : s.access_mode === 'SSO' ? 'violet' : 'cyan') + (s.hot ? A.pill('推荐', 'orange') : '') + '</div>' +
+      '<nav class="crumb" aria-label="面包屑"><a href="#/">首页</a> / <a href="' + (business ? business.href : '#/') + '">' + esc(c.name) + '</a> / ' +
+      (enterprise ? '<a href="#' + ENTERPRISE_APPLICATIONS.path + '">' + ENTERPRISE_APPLICATIONS.name + '</a> / ' : '') + '<span aria-current="page">服务详情</span></nav>' +
+      businessDetailStart(s.category_id, c.icon, enterprise ? ENTERPRISE_APPLICATIONS : business) +
+      '<div class="grow service-detail-copy"><div class="row wrap" style="gap:8px">' + A.pill(c.name, 'blue') + (enterprise ? A.pill(ENTERPRISE_APPLICATIONS.name, 'orange') : '') +
+      A.pill(s.access_mode, s.access_mode === 'API' ? 'blue' : s.access_mode === 'SSO' ? 'violet' : 'cyan') + (s.hot ? A.pill('推荐', 'orange') : '') + '</div>' +
       '<h1 class="h2 mt10">' + esc(s.name) + '</h1><p class="muted mt6">' + esc(s.description) + '</p></div>' +
       '<div style="text-align:right"><div class="price">' + esc(s.price) + '</div><div class="tiny muted">' + esc(s.price_mode) + '</div>' +
       '<button class="btn btn-primary mt10" data-action="apply-service" data-id="' + s.id + '">申请 / 咨询此服务</button></div></div>' +
@@ -362,8 +452,8 @@
   function authSide() {
     return '<div class="auth-side"><div><div class="brand" style="margin-bottom:44px"><span class="brand-mark">' + A.logoMark(20) + '</span><span><span class="brand-name">智算云创AICloud</span><span class="brand-sub" style="display:block">AI资源与服务综合门户</span></span></div>' +
       '<h2 class="h2">一个入口，<br>连接全部 AI 能力</h2>' +
-      '<p>统一账户、统一服务目录、统一业务接入。AI算力、AI大模型、AI智能体开发、AI短剧四大核心业务，在一处被找到、被申请、被管理。</p>' +
-      '<div class="auth-points">' + ['统一用户账户与企业组织', '四大核心业务服务目录', '统一业务接入中心 Integration Hub', '订单、客户线索与运营统计'].map(function (x) {
+      '<p>通过统一入口了解 AI算力、AI大模型和 AI智能体开发，申请所需服务并管理业务订单。</p>' +
+      '<div class="auth-points">' + ['统一用户账户与企业组织', '三大核心业务服务目录', '统一业务接入中心 Integration Hub', '订单、客户线索与运营统计'].map(function (x) {
         return '<div>' + I('checkCircle', 18) + '<span>' + esc(x) + '</span></div>';
       }).join('') + '</div></div><div class="small">方案原型 V1.0 · 演示数据环境</div></div>';
   }
@@ -450,30 +540,37 @@
   function openApply(cfg) {
     if (!requireLogin('#/login')) return;
     const me = S.me();
-    const body = '<div class="alert info">' + I('info') + '<span>申请将生成门户侧的订单 / 申请记录，并同步至「用户中心 → 我的订单」与「管理后台 → 订单管理」。外部系统状态以接口或 Webhook 回传为准。</span></div>' +
+    const introduction = cfg.demo
+      ? '申请将生成本地演示记录，可在「用户中心 → 我的订单」和「管理后台 → 订单管理」查看。'
+      : '申请将生成门户侧的订单 / 申请记录，并同步至「用户中心 → 我的订单」与「管理后台 → 订单管理」。外部系统状态以接口或 Webhook 回传为准。';
+    const note = cfg.demo
+      ? '正式开通时由运营团队确认数据权限、部署方式与人工复核要求。'
+      : '提交后由运营团队审核；若对接的外部系统尚未开放 API，将采用人工审核与安全网页跳转，不会虚构实时资源状态。';
+    const body = '<div class="alert info">' + I('info') + '<span>' + introduction + '</span></div>' +
       '<div class="form-grid">' +
       A.field('申请服务', 'svcName', cfg.name, { readonly: true, full: true }) +
       A.field('联系人', 'contact', me ? me.realname : '', { required: true, full: false }) +
       A.field('联系电话', 'phone', me ? me.phone : '', { full: false }) +
-      A.field('租期 / 规格', 'spec', cfg.spec || '按需', { type: 'select', options: cfg.specs || ['按需 / 按小时', '1 个月', '3 个月', '12 个月', '项目制 / 询价'], full: false }) +
+      A.field(cfg.specLabel || '租期 / 规格', 'spec', cfg.spec || '按需', { type: 'select', options: cfg.specs || ['按需 / 按小时', '1 个月', '3 个月', '12 个月', '项目制 / 询价'], full: false }) +
       A.field('预算范围', 'budget', '待评估', { type: 'select', options: ['待评估', '1 万以下', '1—5 万', '5—15 万', '10—30 万', '30 万以上'], full: false }) +
       A.field('用途 / 需求说明', 'remark', '', { type: 'textarea', placeholder: '请简要描述使用场景、配置要求或项目背景…', full: true }) +
-      '</div><div class="note-box">提交后由运营团队审核；若对接的外部系统尚未开放 API，将采用人工审核与安全网页跳转，不会虚构实时资源状态。</div>';
+      '</div><div class="note-box">' + note + '</div>';
     A.modal({ title: cfg.title || '提交业务申请', wide: true, body: body, okText: '提交申请', onOk: function () {
       const contact = A.formVal('contact');
       if (!contact) { A.toast('请填写联系人', true); return false; }
       const spec = A.formVal('spec');
       const no = A.orderNo();
       const amount = cfg.amount || 0;
+      const track = cfg.track ? { track: cfg.track } : {};
       const item = { id: A.uid('o'), order_no: no, user_id: S.me().id, user_name: contact, tenant_id: S.me().tenant_id || null,
-        item: cfg.name + ' · ' + spec, category: cfg.category, total_amount: amount, status: '待审核', payment_status: '待支付', created_at: A.nowStr(), source: '门户申请' };
+        item: cfg.name + ' · ' + spec, category: cfg.category, ...track, total_amount: amount, status: '待审核', payment_status: '待支付', created_at: A.nowStr(), source: '门户申请' };
       S.add('orders', item);
-      S.add('leads', { id: A.uid('l'), company: contact, contact: contact, phone: A.formVal('phone'), type: cfg.category,
+      S.add('leads', { id: A.uid('l'), company: contact, contact: contact, phone: A.formVal('phone'), type: cfg.category, ...track,
         demand: (cfg.name + ' · ' + spec + ' · ' + (A.formVal('remark') || '无补充说明')).slice(0, 180), budget: A.formVal('budget'),
         status: '待联系', owner: '未分配', created_at: A.todayStr() });
-      S.notify('申请已提交：' + cfg.name, '订单号 ' + no + '，当前状态「待审核」，商务团队将尽快与您联系。', '订单');
+      S.notify('申请已提交：' + cfg.name, '订单号 ' + no + '，当前状态「待审核」。' + (cfg.demo ? '已保存本地演示申请。' : '商务团队将尽快与您联系。'), '订单');
       S.audit('订单', '创建业务申请', no);
-      A.toast('申请已提交，订单号 ' + no);
+      A.toast((cfg.demo ? '演示申请已保存，订单号 ' : '申请已提交，订单号 ') + no);
       A.go('#/console/orders');
     } });
   }
@@ -481,6 +578,11 @@
   act('apply-service', function (el, d) {
     const s = svc(d.id); if (!s) return;
     const c = cat(s.category_id);
+    if (isEnterpriseApplication(s)) {
+      openApply({ name: s.name, category: c.name, track: ENTERPRISE_APPLICATIONS.track, title: '申请服务 · ' + s.name, specLabel: '服务方案', demo: true,
+        spec: '试用评估', specs: ['试用评估', '标准应用部署', '企业系统集成'] });
+      return;
+    }
     openApply({ name: s.name, category: c.name, title: '申请服务 · ' + s.name, spec: s.price_mode === '询价' ? '项目制 / 询价' : '按需 / 按小时',
       specs: ['按需 / 按小时', '1 个月', '3 个月', '12 个月', '项目制 / 询价'] });
   });
@@ -495,9 +597,12 @@
     const me = S.me();
     if (!requireLogin('#/login')) return;
     const type = d.type || '综合咨询';
-    const body = '<div class="alert info">' + I('info') + '<span>商务需求将记录到「管理后台 → 客户管理」，由运营团队分配跟进人并记录跟进过程。</span></div>' +
+    const introduction = type === ENTERPRISE_APPLICATIONS.name
+      ? '咨询将生成本地演示记录，可在「管理后台 → 客户管理」查看。'
+      : '商务需求将记录到「管理后台 → 客户管理」，由运营团队分配跟进人并记录跟进过程。';
+    const body = '<div class="alert info">' + I('info') + '<span>' + introduction + '</span></div>' +
       '<div class="form-grid">' +
-      A.field('咨询方向', 'type', type, { type: 'select', options: ['综合咨询', 'AI算力', 'AI大模型', 'AI智能体开发', 'AI短剧'], full: true }) +
+      A.field('咨询方向', 'type', type, { type: 'select', options: ['综合咨询'].concat(CORE.map(function (item) { return item.name; }), ENTERPRISE_APPLICATIONS.name), full: true }) +
       A.field('公司 / 机构', 'company', '', { placeholder: '可填写企业全称，个人可填「个人开发者」' }) +
       A.field('联系人', 'contact', me ? me.realname : '', { required: true }) +
       A.field('联系电话', 'phone', me ? me.phone : '', { required: true }) +
@@ -508,11 +613,14 @@
     A.modal({ title: '提交商务需求', wide: true, body: body, okText: '提交需求', onOk: function () {
       if (!A.formVal('contact') || !A.formVal('phone') || !A.formVal('demand')) { A.toast('请填写联系人、电话与需求描述', true); return false; }
       const id = A.uid('l');
+      const selectedType = A.formVal('type');
+      const enterprise = selectedType === ENTERPRISE_APPLICATIONS.name;
+      const direction = enterprise ? { type: 'AI智能体开发', track: ENTERPRISE_APPLICATIONS.track } : { type: selectedType };
       S.add('leads', { id: id, company: A.formVal('company') || '个人开发者', contact: A.formVal('contact'), phone: A.formVal('phone'),
-        type: A.formVal('type'), demand: A.formVal('demand'), budget: A.formVal('budget'), status: '待联系', owner: '未分配', created_at: A.todayStr() });
-      S.notify('商务需求已受理', '您的「' + A.formVal('type') + '」需求已记录，商务团队将在一个工作日内联系您。', '系统');
+        ...direction, demand: A.formVal('demand'), budget: A.formVal('budget'), status: '待联系', owner: '未分配', created_at: A.todayStr() });
+      S.notify('商务需求已受理', '您的「' + selectedType + '」需求已记录。' + (enterprise ? '已保存本地演示咨询。' : '商务团队将在一个工作日内联系您。'), '系统');
       S.audit('客户管理', '提交商务需求', id);
-      A.toast('需求已提交，我们尽快与您联系');
+      A.toast(enterprise ? '演示咨询已保存' : '需求已提交，我们尽快与您联系');
       A.go('#/console');
     } });
   });

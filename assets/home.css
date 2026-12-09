@@ -122,12 +122,12 @@
 
 .home-services { padding-top: clamp(33px, 3.35vw, 49px); scroll-margin-top: 76px; }
 
-.home-services .section-head { margin-bottom: 22px; }
+.home-services .section-head { margin-bottom: 26px; }
 .home-services .section-head p { margin-top: 6px; }
 
 .home-service-grid {
   display: grid;
-  gap: 14px;
+  gap: clamp(20px, 1.8vw, 26px);
 }
 
 .home-tone-blue { --service-color: #34679a; --service-wash: #daedfc; }
@@ -181,6 +181,7 @@
 }
 
 .home-service-card .home-service-icon { grid-area: mark; }
+.service-detail-copy { flex-basis: 180px; min-width: 0; overflow-wrap: anywhere; }
 .home-service-card h3 { grid-area: title; font-size: clamp(18px, 1.6vw, 24px); line-height: 1.35; }
 .home-service-card p { grid-area: summary; color: var(--ink-2); }
 
@@ -243,6 +244,18 @@
 }
 
 @media (max-width: 600px) {
+  .detail-hero.home-tone-orange {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 14px;
+    padding: 18px;
+  }
+
+  .detail-hero.home-tone-orange > :last-child {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
   .home-service-card {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
