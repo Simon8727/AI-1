@@ -1,0 +1,412 @@
+/* 门户的业务页、服务详情与账户入口 */
+[data-layout='portal']:not(.is-home) main {
+  --skyVeil: linear-gradient(96deg, #f1faff 0%, #ecf7ffed 32%, #e3f4ffc7 50%, #dcf1ff14 78%);
+  background: linear-gradient(var(--bg), var(--surface) 125%);
+  font-size: 15px;
+}
+[data-theme='dark'] [data-layout='portal']:not(.is-home) main {
+  --skyVeil: linear-gradient(95deg, #132c4b 10%, #142f51eb 43%, #102c5466 95%);
+}
+.section .container > .detail-hero,
+.section .container > .section-head:first-child {
+  margin-inline: auto;
+  max-width: none;
+  padding: clamp(32px, 4.5vw, 68px) clamp(28px, 3.8vw, 60px);
+  background:
+    var(--skyVeil),
+    url(star-sky.webp) 66% 39% / cover;
+  border: 1px solid var(--line);
+  border-radius: clamp(16px, 2vw, 30px);
+  box-shadow: var(--shadow);
+}
+.section .container > .detail-hero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: clamp(18px, 2.25vw, 36px);
+}
+.section .detail-hero .home-service-icon {
+  width: clamp(80px, 8vw, 114px);
+}
+.section .detail-hero .h2 {
+  font-size: clamp(26px, 2.65vw, 40px);
+  font-weight: 740;
+}
+.section .detail-hero p,
+.section .container > .section-head:first-child p {
+  color: var(--ink-2);
+  max-width: 34em;
+  text-wrap: pretty;
+}
+.section .detail-hero .eyebrow,
+.section-head .eyebrow {
+  padding: 0;
+  font-size: 12px;
+  background: none;
+  letter-spacing: 0.055em;
+  font-weight: 650;
+  margin-bottom: 8px;
+}
+.section .detail-hero .eyebrow {
+  margin: 0;
+}
+.section .detail-hero > .btn,
+.section .detail-hero .btn-primary {
+  min-height: 46px;
+  box-shadow: 0 6px 24px #0f438631;
+}
+.section .container > .detail-hero > div:last-child:has(.price) {
+  padding: 16px 20px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 87%, transparent);
+  text-align: left !important;
+}
+.section .enterprise-applications-entry .detail-hero {
+  padding: 22px 30px;
+  background: var(--surface);
+  border-radius: 18px;
+  box-shadow: none;
+}
+.section .enterprise-applications-entry .home-service-icon {
+  width: 64px;
+}
+.section .enterprise-applications-entry .btn {
+  box-shadow: none;
+}
+.section .container > .mt32 {
+  margin-top: clamp(38px, 4.3vw, 68px);
+}
+.section .container > .mt32 .section-head {
+  margin-bottom: 24px;
+}
+.section .section-head .h2 {
+  font-size: clamp(23px, 2.03vw, 32px);
+  font-weight: 700;
+}
+.section .crumb {
+  font-size: 14px;
+  margin-bottom: 20px;
+}
+.section .tile,
+.section .mini-card {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(18px, 1.7vw, 26px);
+  gap: 2px;
+}
+.section .tile p,
+.section .mini-card .spec-list div,
+.section .case-body p,
+.section .checklist li,
+.section .step p {
+  font-size: 14px;
+  line-height: 1.75;
+}
+.section .tile .h4,
+.section .case-body .h4 {
+  font-size: 17px;
+}
+.section .tile .price-line,
+.section .mini-card .price-line {
+  margin-top: auto;
+  padding-top: 18px;
+}
+.section .tile:has(.price-line) > :nth-last-child(2),
+.section .spec-list {
+  margin-bottom: 18px;
+}
+.section .mini-top {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line-2);
+}
+.section .mini-top .h4 {
+  font-size: 16px !important;
+}
+.section .spec-list {
+  gap: 10px;
+}
+.section .spec-list b {
+  text-align: right;
+  font-weight: 550;
+}
+.section .tile-link {
+  font-size: 14px;
+  min-height: 38px;
+}
+.section .price-line .tile-link {
+  margin: 0;
+}
+.section :is(.tile, .mini-card, .case-card):hover {
+  border-color: var(--blue-100);
+  box-shadow: var(--shadow-md);
+}
+.section .case-cover:after {
+  background: url(star-sky.webp) 70% 42% / cover;
+  opacity: 0.31;
+}
+.section .case-cover svg {
+  position: relative;
+  z-index: 1;
+  opacity: 1;
+}
+.section .step {
+  border-color: var(--line-2);
+}
+.section .step-no {
+  background: var(--blue-050);
+  color: var(--blue);
+  border-radius: 50%;
+}
+.section #model-table {
+  min-width: 870px;
+}
+.section #model-table td,
+.section #model-table th {
+  font-size: 14px;
+}
+.section #model-table .cell-main {
+  font-size: 14px;
+}
+.section .panel-body.flush .toolbar .search {
+  max-width: 440px;
+}
+.section .price-line .price {
+  font-size: clamp(18px, 1.48vw, 24px);
+}
+@media (max-width: 940px) {
+  .section .container > .detail-hero {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .section .container > .detail-hero > :last-child {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .section .detail-hero p {
+    font-size: 14px;
+  }
+  .section .container > .detail-hero,
+  .section .container > .section-head:first-child {
+    background-image:
+      linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--surface) 90%, transparent),
+        color-mix(in srgb, var(--surface) 64%, transparent)
+      ),
+      url(star-sky.webp);
+    background-position: 90% 28%;
+  }
+}
+@media (max-width: 680px) {
+  .section .container > .detail-hero,
+  .section .container > .section-head:first-child,
+  .section .enterprise-applications-entry .detail-hero {
+    padding: 24px 18px;
+    gap: 16px;
+  }
+  .section .detail-hero .home-service-icon,
+  .section .enterprise-applications-entry .home-service-icon {
+    width: clamp(50px, 16vw, 74px);
+    align-self: start;
+  }
+  .section .detail-hero .h2 {
+    font-size: 23px;
+    overflow-wrap: anywhere;
+  }
+  .section .detail-hero .eyebrow {
+    font-size: 11px;
+  }
+  .section .container > .detail-hero > :last-child {
+    grid-column: 1/-1;
+    justify-self: stretch;
+  }
+  .section .enterprise-applications-entry .detail-hero {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .section .enterprise-applications-entry .btn {
+    grid-column: 1/-1;
+  }
+  .section .container > .detail-hero > div:last-child:has(.price) {
+    padding: 14px;
+  }
+  .section .detail-hero .price + .tiny + .btn {
+    width: 100%;
+  }
+  .section .tile-link {
+    min-height: 44px;
+  }
+  .section .grid.g3,
+  .section .grid.g2 {
+    grid-template-columns: 1fr;
+  }
+  .section .toolbar > .search {
+    min-width: 132px;
+  }
+  /* 窄屏模型目录，保留表头供读屏软件使用。 */
+  .section #model-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  #model-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  #model-table tbody {
+    display: block;
+  }
+  #model-table tr[data-row] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 8px;
+    padding: 20px 16px;
+    border-top: 1px solid var(--line);
+    align-items: center;
+  }
+  .section #model-table tr[data-row] td {
+    display: block;
+    padding: 0;
+    border: 0;
+    grid-column: 1/-1;
+    min-width: 0;
+  }
+  .section #model-table tr[data-row] td:first-child {
+    grid-column: 1;
+  }
+  .section #model-table tr[data-row] td:nth-child(2) {
+    grid-column: 2;
+    align-self: start;
+  }
+  .section #model-table tr[data-row] td:nth-child(n + 3):nth-child(-n + 6) {
+    display: grid;
+    grid-template-columns: 5.4em minmax(0, 1fr);
+    align-items: start;
+    justify-items: start;
+  }
+  #model-table td:nth-child(n + 3):nth-child(-n + 6):before {
+    content: attr(data-label);
+    color: var(--muted);
+    grid-row: 1/3;
+    font-size: 13px;
+  }
+  .section #model-table td:first-child .cell-main {
+    font-size: 17px;
+  }
+  .section #model-table .btn {
+    width: 100%;
+    margin-top: 6px;
+    border-color: var(--blue-100);
+    color: var(--blue);
+    background: var(--blue-050);
+  }
+  .section #model-table tbody tr:hover {
+    background: var(--surface);
+  }
+  .section #model-table .btn:hover {
+    background: var(--blue-100);
+  }
+  .section #model-table .cell-sub {
+    font-size: 12px;
+  }
+}
+/* 登录区使用静态星空，不播放动效。 */
+.auth-wrap {
+  min-height: calc(100svh - var(--bar-height));
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+}
+.auth-side {
+  padding: clamp(36px, 4.3vw, 78px);
+  background:
+    linear-gradient(178deg, #eff9ff69, #2265ae22 19%, #113f72ef 58%, #102f59fd),
+    url(star-sky.webp) 92% 25% / cover;
+  background-size:
+    100% 100%,
+    cover;
+  background-repeat: no-repeat;
+  background-position:
+    center,
+    87% top;
+  background-color: #163f74;
+}
+.auth-side:after {
+  display: none;
+}
+.auth-side .brand {
+  color: #102b53;
+}
+.auth-side .brand-sub {
+  color: #163a62;
+}
+.auth-side .brand-mark {
+  border: 0;
+  background: none;
+}
+.auth-side > div:first-child {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  flex: 1;
+}
+.auth-side .h2 {
+  font-size: clamp(32px, 3vw, 52px);
+  margin-top: auto;
+  text-shadow: 0 4px 15px #10295342;
+}
+.auth-side .brand {
+  margin-bottom: max(20vh, 130px) !important;
+}
+.auth-side .auth-points {
+  margin: 25px 0 35px;
+}
+.auth-side .auth-points div {
+  font-size: 15px;
+}
+.auth-form {
+  padding: clamp(24px, 4vw, 70px);
+}
+.auth-form-inner {
+  max-width: 440px;
+}
+.auth-form .field label {
+  font-size: 14px;
+}
+.auth-form .btn,
+.auth-form .input,
+.auth-form .select {
+  min-height: 46px;
+}
+.auth-form .h2 {
+  font-size: 30px;
+}
+.auth-form .row {
+  flex-wrap: wrap;
+}
+@media (max-width: 940px) {
+  .auth-wrap {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: clamp(70px, 20vw, 170px) 5% 46px;
+    background:
+      linear-gradient(transparent, var(--bg) min(440px, 62vw)),
+      url(star-sky.webp) 100% 0 / auto min(540px, 80vw) no-repeat,
+      var(--bg);
+  }
+  .auth-form {
+    width: min(100%, 500px);
+    padding: clamp(18px, 5vw, 34px);
+    background: var(--surface);
+    border: 1px solid var(--line-2);
+    border-radius: 24px;
+    box-shadow: var(--shadow-md);
+  }
+  .auth-form .h2 {
+    font-size: 25px;
+  }
+  .auth-form .btn-sm {
+    padding-inline: 10px;
+    min-width: 108px;
+  }
+}

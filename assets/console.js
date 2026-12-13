@@ -7,6 +7,8 @@
   const st = function () { return S.state; };
   const me = function () { return S.me(); };
 
+  function businessLabel(name, track) { return name + (track === 'enterprise' ? ' · AI企业应用' : ''); }
+
   function guard() {
     if (me()) return null;
     return '<div class="card card-pad" style="max-width:560px;margin:40px auto;text-align:center">' +
@@ -123,12 +125,12 @@
   reg('/console/projects', function () {
     const g = guard(); if (g) return { html: g, title: '我的业务项目' };
     const list = mine('projects');
-    const html = head('我的业务项目', '智能体开发与短剧项目的申请、进度或外部项目入口', [
+    const html = head('我的业务项目', '查看项目申请、进度及外部入口，包括 AI智能体开发下的 AI企业应用', [
       '<button class="btn btn-primary btn-sm" data-action="consult" data-type="AI智能体开发">' + I('plus', 15) + '提交新需求</button>'
     ]) +
       '<div class="alert info">' + I('info') + '<span>项目实际执行由独立开发团队或外部项目系统完成；门户记录需求、跟进与入口，项目进度以外部系统同步或商务反馈为准。</span></div>' +
       '<div class="grid g3">' + list.map(function (p) {
-        return '<div class="card card-pad"><div class="row between">' + A.pill(p.type, 'blue') + A.pill(p.status) + '</div>' +
+        return '<div class="card card-pad"><div class="row between wrap">' + A.pill(businessLabel(p.type, p.track), 'blue') + A.pill(p.status) + '</div>' +
           '<h3 class="h3 mt16">' + esc(p.name) + '</h3><div class="small muted mt6">创建于 ' + esc(p.created_at) + ' · 对接人 ' + esc(p.owner) + '</div>' +
           '<div class="mt24"><div class="row between small mb8"><span class="muted">当前阶段：' + esc(p.stage) + '</span><b>' + p.progress + '%</b></div>' +
           '<div class="progress"><i style="width:' + p.progress + '%"></i></div></div>' +
@@ -304,7 +306,7 @@
     const o = st().orders.find(function (x) { return x.id === d.id; }); if (!o) return;
     const pay = st().paymentTransactions.filter(function (p) { return p.order_no === o.order_no; });
     const body = '<div class="kv-grid">' + [
-      ['订单编号', o.order_no], ['商品 / 服务', o.item], ['业务分类', o.category], ['订单金额', A.money(o.total_amount)],
+      ['订单编号', o.order_no], ['商品 / 服务', o.item], ['业务分类', businessLabel(o.category, o.track)], ['订单金额', A.money(o.total_amount)],
       ['订单状态', o.status], ['支付状态', o.payment_status], ['创建时间', o.created_at], ['来源', o.source]
     ].map(function (x) { return '<div class="kv"><span>' + x[0] + '</span><b>' + esc(x[1]) + '</b></div>'; }).join('') + '</div>' +
       '<h4 class="h4 mt24 mb8">支付流水</h4>' + (pay.length ? A.table([
@@ -331,7 +333,7 @@
     const p = st().projects.find(function (x) { return x.id === d.id; }); if (!p) return;
     const a = st().integrationApps.find(function (x) { return x.id === p.app_id; });
     A.modal({ title: '项目详情 · ' + p.name, body: '<div class="kv-grid">' + [
-      ['项目类型', p.type], ['当前阶段', p.stage], ['进度', p.progress + '%'], ['项目状态', p.status],
+      ['项目类型', businessLabel(p.type, p.track)], ['当前阶段', p.stage], ['进度', p.progress + '%'], ['项目状态', p.status],
       ['创建日期', p.created_at], ['对接人', p.owner], ['外部系统', a ? a.app_name : '—'], ['接入方式', a ? a.mode : '—']
     ].map(function (x) { return '<div class="kv"><span>' + x[0] + '</span><b>' + esc(x[1]) + '</b></div>'; }).join('') + '</div>' +
       '<div class="note-box mt16">项目进度以外部项目系统同步或商务反馈为准；门户不复制外部项目系统的全部运行数据。</div>',

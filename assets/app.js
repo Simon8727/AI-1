@@ -5,6 +5,8 @@
 
   /* ---------------- 图标库（内联 SVG，无外部依赖） ---------------- */
   const P = {
+    mouse: '<rect x="5" y="1.6" width="14" height="20.8" rx="7"/><path d="M12 6v4"/>',
+    stop: '<rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none"/>',
     spark: '<path d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9L12 2z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/>',
     home: '<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-7h6v7"/>',
     cube: '<path d="M12 2l9 5v10l-9 5-9-5V7l9-5z"/><path d="M3 7l9 5 9-5"/><path d="M12 12v10"/>',
@@ -103,7 +105,7 @@
   }
   function logoMark(size) {
     const s = size || 20;
-    return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + P.spark + '</svg>';
+    return '<img src="assets/star-mark.svg" alt="" width="' + s + '" height="' + s + '">';
   }
 
   /* ---------------- 演示状态 ---------------- */
@@ -137,6 +139,179 @@
     return true;
   }
 
+  // 更新旧版内置的示例字段，保留浏览器里编辑过的值。
+  const previousApplicationExamples = {
+    serviceCatalog: {
+      "s_09": { name: "AI短剧标准制作套餐", description: "从剧本、分镜到成片的 AI 辅助短剧制作，按集数与时长分档报价。", price_mode: "固定", price: "¥12,800 / 集 起", tags: ["成片","套餐"] },
+      "s_10": { name: "品牌定制短剧共创", description: "面向品牌营销的定制短剧策划、制作与投放素材适配。", price: "按项目报价", tags: ["品牌","共创"] },
+      "s_14": { name: "AI短剧素材合规审查", description: "对剧本、肖像、音乐与视频素材提供版权与合规审查支持。", price: "按项目报价", tags: ["合规"] },
+    },
+    integrationApps: {
+      "app_drama": {
+        app_code: "DRAMA-SVC",
+        app_name: "AI短剧业务系统",
+        owner: "内容制作团队",
+        domain: "drama.example.com",
+        base_url: "https://api.drama.example.com",
+        sso_client: "aiyc-drama",
+        sso_callback: "https://www.example.com/api/v1/sso/callback/drama",
+        webhook: "https://www.example.com/api/v1/webhooks/drama",
+        secret_ref: "KMS://aiyc/prod/drama-svc",
+        id_rule: "门户 user.id → drama_user_id",
+      },
+    },
+    integrationCredentials: {
+      "cr_03": { ref: "KMS://aiyc/prod/drama-svc#client_secret", scope: "drama:project drama:callback" },
+    },
+    externalIdMap: {
+      "map_03": { app_name: "AI短剧业务系统", external_id: "drama_user_005" },
+    },
+    ssoClients: {
+      "sso_03": { client_id: "aiyc-drama", redirect: "https://drama.example.com/oidc/callback" },
+    },
+    orders: {
+      "o_04": { item: "AI短剧标准制作套餐 · 6 集" },
+    },
+    leads: {
+      "l_02": { demand: "计划制作 12 集品牌短剧，需要报价与交付周期。" },
+    },
+    webhookEvents: {
+      "EVT-20261119002": { event: "drama.project.updated", payload: "{\"stage\":\"分镜确认\",\"progress\":45}" },
+      "EVT-20261117005": { event: "drama.project.delivered", payload: "{\"episodes\":6}" },
+    },
+    projects: {
+      "pr_02": { name: "品牌短剧制作咨询" },
+    },
+    contents: {
+      "ct_05": { title: "品牌短剧 6 集交付案例", position: "AI短剧栏目" },
+    },
+    cases: {
+      "case_04": { title: "品牌定制短剧 · 6 集", desc: "从剧本到成片的 AI 辅助制作，含统一视觉风格控制。", tag: "品牌营销" },
+      "case_05": { title: "科普系列短剧 · 12 集", desc: "面向科普传播场景的低成本、短周期内容生产。", tag: "科普内容" },
+    },
+  };
+
+  function updateSavedEnterpriseApplications(state) {
+    const oldId = 'app_drama';
+    const appId = 'app_applications';
+    const agentName = 'AI智能体开发';
+    const enterpriseName = 'AI企业应用';
+    const legacyNames = ['AI应用服务', 'AI短剧', 'AI大剧场'];
+    const categoryFields = {
+      integrationApps: 'category', orders: 'category', leads: 'type',
+      projects: 'type', cases: 'category', userServices: 'category'
+    };
+    let changed = false;
+
+    Object.keys(previousApplicationExamples).forEach(function (collection) {
+      const examples = previousApplicationExamples[collection];
+      (state[collection] || []).forEach(function (record) {
+        if (!Object.hasOwn(examples, record.id)) return;
+        const defaults = window.SEED[collection].find(function (entry) {
+          return entry.id === (record.id === oldId ? appId : record.id);
+        });
+        if (!defaults) return;
+        Object.entries(examples[record.id]).forEach(function (pair) {
+          const field = pair[0], previous = pair[1];
+          const value = typeof record[field] === 'string' ? record[field].replace(/AI大剧场/g, 'AI短剧') : record[field];
+          const matches = Array.isArray(previous) ? JSON.stringify(value) === JSON.stringify(previous) : value === previous;
+          if (matches) {
+            record[field] = Array.isArray(defaults[field]) ? defaults[field].slice() : defaults[field];
+            changed = true;
+          }
+        });
+      });
+    });
+
+    Object.keys(state).forEach(function (collection) {
+      if (!Array.isArray(state[collection])) return;
+      state[collection].forEach(function (record) {
+        const fields = collection === 'integrationApps' ? ['id'] : ['app_id', 'integration_app_id'];
+        fields.forEach(function (field) {
+          if (record[field] === oldId) {
+            record[field] = appId;
+            changed = true;
+          }
+        });
+      });
+    });
+
+    (state.serviceCatalog || []).forEach(function (service) {
+      if (service.category_id === 'c_04') {
+        service.category_id = 'c_03';
+        service.track = 'enterprise';
+        changed = true;
+      }
+    });
+    if ((state.serviceCategories || []).some(function (category) { return category.id === 'c_04'; })) {
+      const order = new Map(window.SEED.serviceCategories.map(function (category, index) { return [category.id, index]; }));
+      state.serviceCategories = state.serviceCategories.filter(function (category) { return category.id !== 'c_04'; })
+        .sort(function (a, b) { return (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size); });
+      const agent = state.serviceCategories.find(function (category) { return category.id === 'c_03'; });
+      if (agent && agent.desc === '定制开发、案例、需求提交与商务对接') {
+        agent.desc = window.SEED.serviceCategories.find(function (category) { return category.id === 'c_03'; }).desc;
+      }
+      changed = true;
+    }
+    Object.entries(categoryFields).forEach(function (pair) {
+      const collection = pair[0], field = pair[1];
+      (state[collection] || []).forEach(function (record) {
+        if (legacyNames.includes(record[field])) {
+          record[field] = agentName;
+          record.track = 'enterprise';
+          changed = true;
+        }
+      });
+    });
+
+    ['integrationApps', 'externalIdMap'].forEach(function (collection) {
+      (state[collection] || []).forEach(function (record) {
+        if (record.app_name === 'AI应用服务系统') {
+          record.app_name = enterpriseName + '系统';
+          changed = true;
+        }
+      });
+    });
+    (state.contents || []).forEach(function (record) {
+      if (record.position === 'AI应用服务栏目') {
+        record.position = enterpriseName + '栏目';
+        changed = true;
+      }
+    });
+    (state.messages || []).forEach(function (message) {
+      if (message.title !== '商务需求已受理' || typeof message.body !== 'string') return;
+      const body = message.body.replace(/^您的「(?:AI应用服务|AI短剧|AI大剧场)」需求已记录/, '您的「' + enterpriseName + '」需求已记录');
+      if (body !== message.body) {
+        message.body = body;
+        changed = true;
+      }
+    });
+    const distribution = state.stats && state.stats.distribution;
+    if (distribution) {
+      const applications = distribution.filter(function (entry) { return legacyNames.includes(entry.name); });
+      if (applications.length) {
+        const agent = distribution.find(function (entry) { return entry.name === agentName; });
+        const share = applications.reduce(function (total, entry) { return total + Number(entry.pct); }, 0);
+        if (agent) {
+          agent.pct = Number(agent.pct) + share;
+        } else {
+          applications[0].name = agentName;
+          applications[0].pct = share;
+        }
+        state.stats.distribution = distribution.filter(function (entry) { return !legacyNames.includes(entry.name); });
+        changed = true;
+      }
+    }
+    const partner = (state.partners || []).find(function (entry) {
+      return entry.name === '内容制作伙伴' && entry.type === '技术';
+    });
+    if (partner) {
+      partner.name = 'AI应用生态伙伴';
+      changed = true;
+    }
+    return changed;
+  }
+
   const Store = {
     state: null,
     load: function () {
@@ -155,9 +330,11 @@
       if (!parsed.walletTransactions) parsed.walletTransactions = JSON.parse(JSON.stringify(window.SEED.walletTransactions || []));
       if (!parsed.invoices) parsed.invoices = JSON.parse(JSON.stringify(window.SEED.invoices || []));
       if (!parsed.apiKeys) parsed.apiKeys = JSON.parse(JSON.stringify(window.SEED.apiKeys || []));
+      parsed.ui.mobileNav = false;
       this.state = parsed;
       memory = parsed;
-      if (updateSavedBrand(parsed)) this.save();
+      const changedBrand = updateSavedBrand(parsed);
+      if (updateSavedEnterpriseApplications(parsed) || changedBrand) this.save();
       return parsed;
     },
     wallet: function (userId) {
@@ -278,18 +455,18 @@
     const body = rows.length ? rows.map(function (r, i) {
       const tds = cols.map(function (c) {
         const val = c.render ? c.render(r, i) : esc(r[c.key] === undefined || r[c.key] === '' ? '—' : r[c.key]);
-        return '<td>' + val + '</td>';
+        return '<td' + (opts.responsive ? ' data-label="' + esc(c.label) + '"' : '') + '>' + val + '</td>';
       }).join('');
-      const text = cols.map(function (c) { return c.render ? '' : String(r[c.key] === undefined ? '' : r[c.key]); }).join(' ').toLowerCase();
+      const text = cols.map(function (c) { return c.key && r[c.key] !== undefined ? String(r[c.key]) : ''; }).join(' ').toLowerCase();
       return '<tr data-row="' + tid + '" data-text="' + esc(text) + '">' + tds + '</tr>';
     }).join('') : '<tr><td colspan="' + cols.length + '">' + empty(opts.emptyText || '暂无数据') + '</td></tr>';
     return '<div class="table-wrap"><table class="data" id="' + tid + '"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
-      (opts.footer ? '<div class="pager"><span>' + esc(opts.footer) + '</span><span>共 ' + rows.length + ' 条记录</span></div>' : '');
+      (opts.footer ? '<div class="pager"><span>' + esc(opts.footer) + '</span><span role="status">共 ' + rows.length + ' 条记录</span></div>' : '');
   }
   function toolbar(opts) {
     opts = opts || {};
     return '<div class="toolbar">' +
-      (opts.search !== false ? '<div class="search">' + icon('search') + '<input class="input" type="search" placeholder="' + esc(opts.placeholder || '搜索…') + '" data-filter="' + esc(opts.target || '') + '"></div>' : '') +
+      (opts.search !== false ? '<div class="search">' + icon('search') + '<input class="input" type="search" aria-label="搜索" placeholder="' + esc(opts.placeholder || '搜索…') + '" data-filter="' + esc(opts.target || '') + '"></div>' : '') +
       (opts.selects || []).map(function (s) {
         return '<select class="select" data-select="' + esc(s.key || '') + '">' + s.options.map(function (o) { return '<option value="' + esc(o) + '">' + esc(o) + '</option>'; }).join('') + '</select>';
       }).join('') +
@@ -315,7 +492,13 @@
     }).join('') + '</div><div class="legend"><span><i class="legend-orders"></i>订单量</span><span><i class="legend-revenue"></i>成交额（万元 / 10）</span></div>';
   }
   function donut(items, total, label) {
-    return '<div class="donut-row"><div class="donut"><div class="donut-label">' + esc(total) + '<small>' + esc(label || '总计') + '</small></div></div>' +
+    let start = 0;
+    const slices = items.map(function (item, i) {
+      const from = start;
+      start += Number(item.pct) || 0;
+      return 'var(--chart-series-' + (i + 1) + ', var(--blue)) ' + from + '% ' + start + '%';
+    });
+    return '<div class="donut-row"><div class="donut" style="background:conic-gradient(' + slices.join(',') + ')"><div class="donut-label">' + esc(total) + '<small>' + esc(label || '总计') + '</small></div></div>' +
       '<div class="legend-list">' + items.map(function (i, index) {
         return '<div><i style="background:var(--chart-series-' + (index + 1) + ', ' + esc(i.color) + ')"></i>' + esc(i.name) + '<b>' + i.pct + '%</b></div>';
       }).join('') + '</div></div>';
@@ -356,16 +539,41 @@
 
   /* ---------------- 弹窗 / 提示 ---------------- */
   let modalOk = null;
+  let returnFocus = null;
+
+  function labelFields(area) {
+    area.querySelectorAll('.field > label:not([for])').forEach(function (label) {
+      const control = label.parentElement.querySelector('input,select,textarea');
+      if (!control) return;
+      if (!control.id) control.id = uid('field');
+      label.htmlFor = control.id;
+      if (label.querySelector('em')) control.setAttribute('aria-required', 'true');
+    });
+  }
   function modal(cfg) {
+    if (!document.querySelector('.modal-card')) returnFocus = document.activeElement;
     modalOk = cfg.onOk || null;
     document.getElementById('modal-root').innerHTML =
-      '<div class="modal-backdrop" data-action="modal-backdrop"><div class="modal-card' + (cfg.wide ? ' wide' : '') + '" data-stop="1">' +
-      '<div class="modal-head"><h3 class="h4">' + esc(cfg.title || '') + '</h3><button class="icon-btn" data-action="close-modal">' + icon('x', 16) + '</button></div>' +
+      '<div class="modal-backdrop" data-action="modal-backdrop"><div class="modal-card' + (cfg.wide ? ' wide' : '') + '" role="dialog" aria-modal="true" aria-labelledby="modal-title" data-stop="1">' +
+      '<div class="modal-head"><h3 id="modal-title" class="h4">' + esc(cfg.title || '') + '</h3><button class="icon-btn" data-action="close-modal" aria-label="关闭弹窗">' + icon('x', 16) + '</button></div>' +
       '<div class="modal-body">' + (cfg.body || '') + '</div>' +
       '<div class="modal-foot"><button class="btn btn-outline" data-action="close-modal">' + esc(cfg.cancelText || '取消') + '</button>' +
       (cfg.okText !== null ? '<button class="btn btn-primary" data-action="modal-ok">' + esc(cfg.okText || '确定') + '</button>' : '') + '</div></div></div>';
+    const dialog = document.querySelector('.modal-card');
+    labelFields(dialog);
+    document.getElementById('app').inert = true;
+    document.body.classList.add('modal-open');
+    dialog.querySelector('[data-action="close-modal"]').focus({preventScroll:true});
   }
-  function closeModal() { document.getElementById('modal-root').innerHTML = ''; modalOk = null; }
+  function closeModal() {
+    if (!document.querySelector('.modal-card')) return;
+    document.getElementById('modal-root').innerHTML = '';
+    document.getElementById('app').inert = false;
+    document.body.classList.remove('modal-open');
+    modalOk = null;
+    if (returnFocus && returnFocus.isConnected) returnFocus.focus({preventScroll:true});
+    returnFocus = null;
+  }
   function toast(msg, isErr) {
     const root = document.getElementById('toast-root');
     const el = document.createElement('div');
@@ -382,7 +590,6 @@
       { label: 'AI算力', href: '#/gpu' },
       { label: 'AI大模型', href: '#/models' },
       { label: 'AI智能体开发', href: '#/agents' },
-      { label: 'AI短剧', href: '#/drama' },
       { label: '关于我们', href: '#/about' }
     ],
     console: [
@@ -453,15 +660,15 @@
     const isAdminLayout = (layout === 'admin' || layout === 'hub') && isAdminUser;
     const dark = Store.state.ui.homeTheme === 'dark';
     const mobileNavOpen = Store.state.ui.mobileNav;
-
-    /* 单一职责导航：仅官网门户在顶栏展示 6 个一级业务入口；控制台与管理后台由左侧栏专职导航，顶栏仅展示上下文与全局工具 */
+    /* 单一职责导航：仅官网门户在顶栏展示一级业务入口；控制台与管理后台由左侧栏专职导航，顶栏仅展示上下文与全局工具 */
     let centerNav = '';
     let mobileLinks = '';
     if (isPortal) {
       const links = NAV.portal.map(function (n) {
-        const active = activeHref === n.href;
+        const current = activeHref === n.href;
+        const active = current || (n.href !== '#/' && activeHref.startsWith(n.href + '/'));
         return '<a class="nav-link' + (active ? ' active' : '') + '" href="' + n.href + '"' +
-          (active ? ' aria-current="page"' : '') + '>' + esc(n.label) + '</a>';
+          (current ? ' aria-current="page"' : (active ? ' aria-current="location"' : '')) + '>' + esc(n.label) + '</a>';
       }).join('');
       centerNav = '<nav class="nav" aria-label="主导航">' + links + '</nav>';
       mobileLinks = links;
@@ -480,7 +687,6 @@
       '</div>';
       mobileLinks = '<a class="nav-link" href="#/">返回官网</a><a class="nav-link" href="#/console">控制台总览</a><a class="nav-link" href="#/console/create">算力市场</a><a class="nav-link" href="#/console/instances">容器实例</a><a class="nav-link" href="#/console/images">镜像中心</a><a class="nav-link" href="#/console/billing">费用与账单</a><a class="nav-link" href="#/console/api-keys">API Key 与 CLI</a>';
     }
-
     let actions;
     if (me) {
       if (isAdminLayout) {
@@ -510,8 +716,7 @@
     } else {
       actions = '<a class="btn btn-ghost btn-sm" href="#/login">登录</a><a class="btn btn-primary btn-sm" href="#/register">注册</a>';
     }
-
-    const theme = '<button type="button" class="theme-toggle" data-action="site-theme" aria-label="切换夜间主题" aria-pressed="' + dark + '">' + themeButtonContent(dark) + '</button>';
+    const theme = '<button type="button" class="theme-toggle" data-action="site-theme" aria-label="夜间模式" title="' + (dark ? '切换日间模式' : '切换夜间模式') + '" aria-pressed="' + dark + '">' + themeButtonContent(dark) + '</button>';
     const mobileAccount = me
       ? (isAdminUser ? '<a class="nav-link" href="#/admin">进入平台管理后台 (ADMIN)</a>' : '') +
         '<button type="button" class="nav-link" data-action="logout">退出登录</button>'
@@ -519,7 +724,7 @@
     const subTitle = isAdminLayout ? '平台运营与 K8s 算力管理后台' : (isPortal ? 'AI资源与服务综合门户' : '自助 GPU 云算力控制台');
 
     return '<header class="topbar' + (isAdminLayout ? ' is-admin' : '') + '"><div class="topbar-inner">' +
-      '<a class="brand" href="' + (isAdminLayout ? '#/admin' : (isPortal ? '#/' : '#/console')) + '"><span class="brand-mark">' + (isAdminLayout ? icon('shield', 20) : logoMark(20)) + '</span><span><span class="brand-name">智算云创AICloud</span><span class="brand-sub" style="display:block">' + subTitle + '</span></span></a>' +
+      '<a class="brand" href="' + (isAdminLayout ? '#/admin' : (isPortal ? '#/' : '#/console')) + '"><span class="brand-mark">' + (isAdminLayout ? icon('shield', 20) : logoMark(20)) + '</span><span><span class="brand-name">智算云创<b>AICloud</b></span><span class="brand-sub" style="display:block">' + subTitle + '</span></span></a>' +
       centerNav +
       '<div class="top-actions">' + theme + actions + '</div>' +
       '<button type="button" class="menu-toggle" data-action="nav-toggle" aria-label="导航菜单" aria-controls="mobile-nav" aria-expanded="' + mobileNavOpen + '">' + icon('menu', 19) + '</button></div>' +
@@ -552,7 +757,7 @@
           let badge = '';
           if (it.badge) { const n = Store.unread(); if (n) badge = '<span class="count">' + n + '</span>'; }
           if (it.instBadge && runningCount) { badge = '<span class="count">' + runningCount + '</span>'; }
-          return '<a class="side-link' + (active ? ' active' : '') + '" href="' + it.href + '">' + icon(it.icon, 17) + '<span>' + esc(it.label) + '</span>' + badge + '</a>';
+          return '<a class="side-link' + (active ? ' active' : '') + '" href="' + it.href + '"' + (active ? ' aria-current="page"' : '') + '>' + icon(it.icon, 17) + '<span>' + esc(it.label) + '</span>' + badge + '</a>';
         }).join('');
       }).join('') +
       '<div class="side-foot">' + (isAdminLayout ? '管理员专享工作台 · 仅 admin 可见' : '智算云创AICloud · 自助算力控制台 V2.1') + '<br><button type="button" class="small" style="color:var(--blue);font-weight:700;margin-top:4px" data-action="reset-demo">重置演示数据</button></div></aside>';
@@ -562,8 +767,8 @@
     const isAdminUser = Store.isAdmin();
     return '<footer class="footer"><div class="container"><div class="footer-grid">' +
       '<div><div class="brand" style="margin-bottom:14px"><span class="brand-mark">' + logoMark(20) + '</span><span><span class="brand-name">智算云创AICloud</span><span class="brand-sub" style="display:block">AI资源与服务综合门户</span></span></div>' +
-      '<p>聚焦 AI算力、AI大模型、AI智能体开发与 AI短剧四大核心业务，提供自助式 GPU 云算力控制台与企业级 AI 落地服务。</p></div>' +
-      '<div><h5>四大核心业务</h5><a href="#/gpu">AI算力</a><a href="#/models">AI大模型</a><a href="#/agents">AI智能体开发</a><a href="#/drama">AI短剧</a></div>' +
+      '<p>聚焦 AI算力、AI大模型与 AI智能体开发三大核心业务，提供自助式 GPU 云算力控制台与企业级 AI 应用落地服务。</p></div>' +
+      '<div><h5>三大核心业务</h5><a href="#/gpu">AI算力</a><a href="#/models">AI大模型</a><a href="#/agents">AI智能体开发</a></div>' +
       '<div><h5>自助服务</h5><a href="#/console/create">算力市场 / 创建实例</a><a href="#/console/instances">容器实例管理</a><a href="#/console/images">镜像中心</a><a href="#/console/billing">费用与钱包</a><a href="#/about">关于我们</a>' +
       (isAdminUser ? '<a href="#/admin" style="color:var(--blue);font-weight:700">平台管理后台 (ADMIN)</a>' : '') + '</div>' +
       '<div><h5>联系与支持</h5><a>商务咨询：400-000-0000（示例）</a><a>邮箱：service@example.com</a><a>工作时间：周一至周五 9:00—18:00</a><a href="#/login">账号切换 / 登录</a></div>' +
@@ -617,9 +822,16 @@
     return 'portal';
   }
   let renderCount = 0;
+  let unmountPage;
   function render(preserveScroll) {
     const prevY = preserveScroll ? window.scrollY : 0;
-    const path = currentPath();
+    let path = currentPath();
+    if (path === '/drama' || path === '/applications') {
+      const hash = window.location.hash;
+      const suffix = hash.slice(path.length + 1);
+      path = '/agents/enterprise-applications';
+      window.history.replaceState(null, '', '#' + path + suffix);
+    }
     const layout = layoutOf(path);
     const href = '#/' + path.replace(/^\//, '');
 
@@ -656,16 +868,24 @@
     if (layout === 'auth') {
       body = topbar(href, layout, out.title) + '<main>' + html + '</main>';
     } else if (layout === 'portal') {
-      body = topbar(href, layout, out.title) + '<main>' + html + '</main>' + footer();
+      body = topbar(out.parent ? out.parent + path : href, layout, out.title) + '<main>' + html + '</main>' + footer();
     } else {
       body = topbar(href, layout, out.title) + '<div class="app-shell">' + sidebar(layout, href) +
         '<main class="main-pane">' + html + '</main></div>';
     }
+    const app = document.getElementById('app');
+    if (unmountPage) unmountPage();
     document.documentElement.dataset.theme = Store.state.ui.homeTheme === 'dark' ? 'dark' : 'light';
-    document.getElementById('app').innerHTML = body;
+    app.dataset.layout = layout;
+    app.classList.toggle('is-home', path === '/');
+    app.innerHTML = body;
+    labelFields(app);
+    unmountPage = out.mount ? out.mount(app) : null;
     renderCount++;
     if (preserveScroll) window.scrollTo({ top: prevY, behavior: 'instant' });
     else window.scrollTo({ top: 0, behavior: 'instant' });
+    const selected = app.querySelector('.sidebar .side-link.active');
+    if (selected) selected.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'center' });
     document.title = (out.title ? out.title + ' · ' : '') + (layout === 'admin' || layout === 'hub' ? '智算云创AICloud · 平台管理后台 (ADMIN)' : '智算云创AICloud · 自助 GPU 云算力控制台');
   }
   function go(hash) {
@@ -677,6 +897,7 @@
 
   /* ---------------- 事件委托 ---------------- */
   document.addEventListener('click', function (e) {
+    if (Store.state.ui.mobileNav && !e.target.closest('.mobile-nav,.menu-toggle')) setNav(false);
     const mobileNavLink = e.target.closest('.mobile-nav a');
     if (mobileNavLink && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
       e.preventDefault();
@@ -717,7 +938,17 @@
     const q = (t.value || '').toLowerCase().trim();
     const target = t.getAttribute('data-filter');
     const rows = document.querySelectorAll(target ? '#' + target + ' [data-row]' : 'tr[data-row]');
-    rows.forEach(function (r) { r.style.display = (!q || (r.getAttribute('data-text') || '').indexOf(q) >= 0) ? '' : 'none'; });
+    let visibleCount = 0;
+    rows.forEach(function (r) {
+      const hit = !q || (r.getAttribute('data-text') || '').includes(q) || r.textContent.toLowerCase().includes(q);
+      r.style.display = hit ? '' : 'none';
+      if (hit) visibleCount++;
+    });
+    const table = document.getElementById(target);
+    if (table && table.classList.contains('data')) {
+      const counter = table.parentElement.nextElementSibling?.querySelector('[role="status"]');
+      if (counter) counter.textContent = visibleCount ? '共 ' + visibleCount + ' 条记录' : '没有匹配结果，请更换关键词';
+    }
   });
   document.addEventListener('change', function (e) {
     const t = e.target;
@@ -732,22 +963,34 @@
     });
   });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') closeModal();
-    if (e.key === 'Enter' && document.querySelector('.modal-backdrop')) {
+    if (e.key === 'Escape') {
+      closeModal();
+      if (Store.state.ui.mobileNav) {
+        setNav(false);
+        document.querySelector('.menu-toggle').focus();
+      }
+    }
+    if (e.key === 'Enter' && e.target.matches('.auth-form input:not([type=checkbox])') && !e.isComposing) {
+      const submit = e.target.closest('.auth-form').querySelector('[data-action="do-login"],[data-action="do-register"]');
+      if (submit) { e.preventDefault(); submit.click(); }
+      return;
+    }
+    if (e.key === 'Enter' && !e.isComposing && document.querySelector('.modal-backdrop')) {
       const t = e.target;
       if (t && t.tagName === 'INPUT') { e.preventDefault(); const btn = document.querySelector('[data-action="modal-ok"]'); if (btn) btn.click(); }
     }
   });
-  window.addEventListener('hashchange', function () { closeModal(); render(); });
+  window.addEventListener('hashchange', function () { closeModal(); Store.state.ui.mobileNav = false; render(); });
 
   /* 框架级 actions */
-  action('nav-toggle', function (button) {
-    const expanded = !Store.state.ui.mobileNav;
+  function setNav(expanded) {
+    const button = document.querySelector('.menu-toggle');
     Store.state.ui.mobileNav = expanded;
-    Store.save();
+    button.innerHTML = icon(expanded ? 'x' : 'menu', 19);
     document.getElementById('mobile-nav').classList.toggle('open', expanded);
     button.setAttribute('aria-expanded', String(expanded));
-  });
+  }
+  action('nav-toggle', function () { setNav(!Store.state.ui.mobileNav); });
   action('site-theme', function (button) {
     const dark = Store.state.ui.homeTheme !== 'dark';
     const theme = dark ? 'dark' : 'light';
@@ -756,6 +999,7 @@
     document.documentElement.dataset.theme = theme;
     button.setAttribute('aria-pressed', String(dark));
     button.innerHTML = themeButtonContent(dark);
+    button.title = dark ? '切换日间模式' : '切换夜间模式';
   });
   action('logout', function () {
     Store.state.ui.mobileNav = false;
