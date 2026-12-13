@@ -51,12 +51,12 @@
   }
 
   const CORE = [
-    { category: 'c_02', name: 'AI算力', href: '#/gpu', mark: 'business-mark-compute.webp', tone: 'blue',
-      desc: '查看 GPU 配置、可租状态与租赁方案。', tags: ['按小时 / 月 / 年', '在线申请', '订单跟踪'] },
-    { category: 'c_01', name: 'AI大模型', href: '#/models', mark: 'business-mark-model.webp', tone: 'purple',
-      desc: '浏览模型目录、能力、计费和 API 接入方式。', tags: ['模型目录', '能力对比', 'API 接入'] },
-    { category: 'c_03', name: 'AI智能体开发', href: '#/agents', mark: 'business-mark-agent.webp', tone: 'rose',
-      desc: '了解智能体定制开发与企业应用，查看项目交付和应用开通方式。', tags: ['智能体定制', 'AI企业应用', '项目交付'] }
+    { category: 'c_02', name: 'AI算力', href: '#/gpu', mark: 'star-compute.webp', tone: 'compute',
+      desc: '为训练、推理和渲染任务挑选 GPU，查看库存与租赁价格。', tags: ['按小时 / 月 / 年', '在线申请', '订单跟踪'] },
+    { category: 'c_01', name: 'AI大模型', href: '#/models', mark: 'star-model.webp', tone: 'model',
+      desc: '比较不同模型的能力和使用成本，选择适合业务的 API。', tags: ['模型目录', '能力对比', 'API 接入'] },
+    { category: 'c_03', name: 'AI智能体开发', href: '#/agents', mark: 'star-agent.webp', tone: 'agent',
+      desc: '结合企业知识库与业务流程定制智能体，部署 AI 企业应用。', tags: ['智能体定制', 'AI企业应用', '项目交付'] }
   ];
   const ENTERPRISE_APPLICATIONS = {
     category: 'c_03', track: 'enterprise', name: 'AI企业应用', path: '/agents/enterprise-applications',
@@ -68,7 +68,7 @@
   }
 
   function businessMark(business) {
-    return '<span class="home-service-icon"><img src="assets/' + business.mark + '" width="256" height="256" alt="" decoding="async"></span>';
+    return '<span class="home-service-icon"><img src="assets/' + business.mark + '" width="384" height="384" alt="" draggable="false" decoding="async"></span>';
   }
 
   function businessDetailStart(category, fallbackIcon, business = CORE.find(function (item) { return item.category === category; })) {
@@ -85,84 +85,13 @@
     el.scrollIntoView({ behavior: reduced ? 'instant' : 'smooth', block: 'start' });
   });
 
-  function mountHeroVideo(root) {
-    const video = root.querySelector('.hero-video');
-    const button = root.querySelector('.hero-motion-toggle');
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const mobile = window.matchMedia('(max-width: 720px)');
-    video.muted = true;
-
-    function updateButton() {
-      const label = video.paused ? '播放首页视频' : '暂停首页视频';
-      if (button.title === label) return;
-      button.title = label;
-      button.setAttribute('aria-label', label);
-      button.innerHTML = I(video.paused ? 'play' : 'pause', 18);
-    }
-
-    function releaseVideo() {
-      video.pause();
-      video.classList.remove('is-visible');
-      if (video.hasAttribute('src')) {
-        video.removeAttribute('src');
-        video.load();
-      }
-      updateButton();
-    }
-
-    function syncPlayback() {
-      if (reduced.matches) {
-        releaseVideo();
-        return;
-      }
-
-      const source = mobile.matches ? 'assets/hero-sky-blue-mobile.mp4' : 'assets/hero-sky-blue.mp4';
-      const paused = st().ui.heroMotionPaused === true;
-      if (video.getAttribute('src') !== source) {
-        releaseVideo();
-        button.hidden = false;
-        if (paused) return;
-        video.src = source;
-      }
-
-      if (paused) video.pause();
-      else video.play().catch(updateButton);
-      updateButton();
-    }
-
-    video.addEventListener('playing', function () {
-      video.classList.add('is-visible');
-      updateButton();
-    });
-    video.addEventListener('pause', updateButton);
-    video.addEventListener('error', function () {
-      if (!video.error) return;
-      video.classList.remove('is-visible');
-      button.hidden = true;
-    });
-    button.addEventListener('click', function () {
-      st().ui.heroMotionPaused = !video.paused;
-      S.save();
-      syncPlayback();
-    });
-    reduced.addEventListener('change', syncPlayback);
-    mobile.addEventListener('change', syncPlayback);
-    syncPlayback();
-
-    return function () {
-      reduced.removeEventListener('change', syncPlayback);
-      mobile.removeEventListener('change', syncPlayback);
-      releaseVideo();
-    };
-  }
-
   /* ==================== 首页 ==================== */
   reg('/', function () {
     const s = st();
 
     const coreNav = '<section class="home-section home-services" id="cores" aria-labelledby="home-services-title"><div class="container">' +
       '<div class="section-head"><h2 class="h2" id="home-services-title" tabindex="-1">三大核心业务</h2>' +
-      '<p class="muted">查看服务目录、计费与申请方式</p></div>' +
+      '<p class="muted">按业务需求查看服务、价格与申请方式</p></div>' +
       '<div class="home-service-grid">' + CORE.map(function (c) {
         return '<a class="home-service-card home-tone-' + c.tone + '" href="' + c.href + '">' +
           businessMark(c) +
@@ -174,28 +103,31 @@
       '</div></section>';
 
     const html =
-      '<section class="home-hero">' +
-      '<div class="home-hero-art" aria-hidden="true"><div class="hero-scene"><picture>' +
-      '<source media="(max-width: 720px)" srcset="assets/ai-cloud-hero-mobile.webp" width="880" height="660">' +
-      '<img src="assets/ai-cloud-hero.webp" width="2048" height="768" alt="" fetchpriority="high">' +
-      '</picture><video class="hero-video" muted playsinline loop preload="none"></video></div></div>' +
+      '<canvas id="fx" aria-hidden="true"></canvas>' +
+      '<section class="home-hero" id="hero" aria-label="智算云创 AICloud">' +
+      '<div class="home-hero-art" aria-hidden="true"><img id="plate" src="assets/star-sky.webp" width="1672" height="941" alt="" draggable="false" fetchpriority="high">' +
+      '<canvas id="sky" hidden></canvas></div><div class="star-pad" aria-hidden="true"></div>' +
+      '<canvas id="playhand" aria-hidden="true" hidden></canvas>' +
       '<div class="container home-hero-inner"><div class="home-hero-copy">' +
       '<h1 aria-label="智算云创AICloud"><span>智算云创</span><span>AICloud</span></h1><p class="home-hero-tagline">一个入口，连接 AI 能力</p>' +
-      '<p class="home-hero-description">为企业提供 GPU 算力租赁、大模型接入和智能体开发，支持 AI 企业应用开通。</p>' +
-      '<div class="home-hero-actions"><button class="btn btn-primary btn-lg" data-action="scroll-cores">探索三大核心业务' + I('arrowRight', 17) + '</button>' +
-      '<button class="btn btn-outline btn-lg" data-action="consult" data-type="综合咨询">商务咨询' + I('headset', 17) + '</button></div>' +
-      '</div></div><button type="button" class="hero-motion-toggle" aria-label="播放首页视频" title="播放首页视频">' +
-      I('play', 18) + '</button></section>' +
+      '<p class="home-hero-description">从 GPU 算力租赁、大模型接入，到智能体开发与企业应用部署。</p>' +
+      '<div class="home-hero-actions"><button class="btn btn-primary btn-lg" data-action="scroll-cores">探索三大核心业务' + I('arrowRight', 19) + '</button>' +
+      '<button class="btn btn-outline btn-lg" data-action="consult" data-type="综合咨询">商务咨询' + I('headset', 18) + '</button></div>' +
+      '</div></div>' +
+      '<div class="container star-controls" hidden><div class="star-hint">' + I('mouse', 20) + '移动划出星轨<i></i>' + I('spark', 20) + '点击点亮星芒</div>' +
+      '<div class="star-buttons"><button id="demo" type="button" aria-pressed="false">' + I('play', 16) + '<span>星空演示</span></button>' +
+      '<button id="pause" class="hero-motion-toggle" type="button" aria-label="暂停星空动画" title="暂停星空动画">' +
+      I('pause', 18) + '</button></div></div></section>' +
       coreNav +
       '<section class="home-section home-partners"><div class="container">' + A.sectionHead('', '合作伙伴与技术生态',
-        '模型供应商、算力合作方与技术服务伙伴按统一接入规范纳入平台，各业务系统独立部署、独立升级、独立管理自身业务数据。') +
+        '联合模型供应商、算力中心与技术服务伙伴，为企业提供从算力到应用的支持。') +
         '<div class="partners">' + s.partners.map(function (p) {
           return '<div class="partner-item">' + I(p.type === '算力' ? 'cpu' : p.type === '模型' ? 'cube' : 'layers', 20) + esc(p.name) + '</div>';
         }).join('') + '</div>' +
         '<div class="cta-band mt32"><div><h2 class="h2">准备好接入 AI 能力了吗？</h2><p>提交需求，由商务团队在一个工作日内与您对接方案与报价。</p></div>' +
         '<button class="btn btn-lg" data-action="consult" data-type="综合咨询">提交合作需求' + I('arrowRight', 17) + '</button></div>' +
         '</div></section>';
-    return { html: html, title: '首页', mount: mountHeroVideo };
+    return { html: html, title: '首页', mount: A.mountStarfield };
   });
 
   /* ==================== AI大模型 ==================== */
@@ -206,23 +138,23 @@
     const html = '<section class="section"><div class="container">' +
       businessDetailStart('c_01', 'cube') +
       '<div class="grow"><span class="eyebrow">AI LLM SERVICE</span><h1 class="h2 mt6">AI大模型</h1>' +
-      '<p class="muted mt6">统一大模型目录、能力说明、价格 / 计费说明与访问入口 · 模型服务由已有模型系统或第三方大模型 API 平台执行</p></div>' +
+      '<p class="muted mt6">比较模型的核心能力、计费方式和接入渠道。</p></div>' +
       '<button class="btn btn-primary" data-action="consult" data-type="AI大模型">咨询接入' + I('headset', 16) + '</button></div>' +
 
-      '<div class="mt32">' + A.sectionHead('大模型目录', '已接入大模型能力', '下表为门户侧维护的大模型目录信息；实际调用、配额与账单由对应大模型服务系统管理。') +
+      '<div class="mt32">' + A.sectionHead('大模型目录', '已接入大模型能力', '选择模型后进入对应服务系统，查看调用配额与账单。') +
       '<div class="panel"><div class="panel-body flush">' +
       A.toolbar({ placeholder: '搜索模型名称或能力…', target: 'model-table', actions: [{ label: '接入规范', action: 'go', icon: 'plug', data: 'data-href="#/hub"' }] }) +
       A.table([
-        { label: '模型名称', render: function (m) { return '<div class="cell-main">' + esc(m.name) + '</div><div class="cell-sub">' + esc(m.vendor) + '</div>'; } },
-        { label: '类型', render: function (m) { return A.pill(m.type, 'blue'); } },
+        { label: '模型名称', key: 'name', render: function (m) { return '<div class="cell-main">' + esc(m.name) + '</div><div class="cell-sub">' + esc(m.vendor) + '</div>'; } },
+        { label: '类型', key: 'type', render: function (m) { return A.pill(m.type, 'blue'); } },
         { label: '核心能力', key: 'capability' },
         { label: '计费', render: function (m) { return '<div class="cell-main">' + esc(m.price) + '</div><div class="cell-sub">' + esc(m.price_mode) + '</div>'; } },
         { label: '访问方式', render: function (m) { return A.pill(m.access, 'cyan'); } },
         { label: '状态', render: function (m) { return A.pill(m.status === 1 ? '已上架' : '已下架'); } },
         { label: '操作', width: '110px', render: function (m) { return '<div class="row-actions"><button class="btn btn-soft btn-sm" data-action="access" data-id="' + m.app + '" data-name="' + esc(m.name) + '">访问</button></div>'; } }
-      ], list, { id: 'model-table', footer: '大模型目录由后台「大模型目录管理」维护' }) + '</div></div></div>' +
+      ], list, { id: 'model-table', footer: '模型目录', responsive: true }) + '</div></div></div>' +
 
-      '<div class="mt32">' + A.sectionHead('服务套餐', '按场景选择大模型服务', '价格与计费方式以服务详情和商务确认为准，不以低价转售 API 作为唯一利润来源。') +
+      '<div class="mt32">' + A.sectionHead('服务套餐', '按场景选择大模型服务', '价格与计费方式以服务详情和商务确认为准。') +
       '<div class="grid g3">' + cards.map(serviceCard).join('') + '</div></div>' +
 
       '<div class="grid g2 mt32"><div class="card card-pad"><h3 class="h3 mb16">接入方式</h3>' +
@@ -241,15 +173,15 @@
     const html = '<section class="section"><div class="container">' +
       businessDetailStart('c_02', 'cpu') +
       '<div class="grow"><span class="eyebrow">GPU COMPUTE SERVICE</span><h1 class="h2 mt6">AI算力</h1>' +
-      '<p class="muted mt6">GPU 型号、显存、配置、可租状态、租期及价格 · 资源分配由独立算力租赁系统执行</p></div>' +
+      '<p class="muted mt6">对比 GPU 型号、显存与可租数量，选择租期后申请租赁。</p></div>' +
       '<a class="btn btn-primary" href="#/console/gpu">我的算力订单' + I('arrowRight', 16) + '</a></div>' +
 
-      '<div class="alert warn mt24">' + I('alert') + '<span><b>数据口径说明</b> · 方案 3.3 约定：外部 GPU 系统未开放数据接口时，门户仅展示产品信息、可租状态与申请记录，不虚构实时资源状态。本页数量为示例数据。</span></div>' +
+      '<div class="alert warn mt24">' + I('alert') + '<span><b>库存说明</b>　当前显示的是示例数量，实际库存与分配结果以算力租赁系统为准。</span></div>' +
 
       '<div class="mt24">' + A.sectionHead('GPU 产品', '选择适合任务的算力配置', '按小时、按月、按年租用；支持推理、微调、训练、渲染等场景。') +
       '<div class="grid g3">' + s.gpuProducts.map(gpuCard).join('') + '</div></div>' +
 
-      '<div class="mt32">' + A.sectionHead('租赁流程', '从申请到进入算力系统', '对应方案 4.7 GPU 租赁接入示例，共 8 步。') +
+      '<div class="mt32">' + A.sectionHead('租赁流程', '从申请到进入算力系统', '申请通过后，可从订单详情进入算力管理系统。') +
       '<div class="step-grid">' + [
         ['查看 GPU 产品', '门户展示型号、显存、配置、租期与价格'],
         ['提交租赁申请', '登录门户，填写配置、租期与用途说明'],
@@ -262,7 +194,7 @@
       ].map(function (x, i) {
         return '<div class="step"><div class="step-no">' + (i + 1) + '</div><h4 class="h4">' + x[0] + '</h4><p>' + x[1] + '</p></div>';
       }).join('') + '</div>' +
-      '<div class="note-box mt16">若现有 GPU 系统暂未开放 API，首期采用<b>人工审核 + 门户申请记录 + 外部系统安全跳转</b>，不为门户上线而重建完整 GPU 调度系统。</div></div>' +
+      '<div class="note-box mt16">未接入 API 的资源由人工审核，您可以在用户中心查看申请记录。</div></div>' +
 
       '<div class="grid g2 mt32"><div class="card card-pad"><h3 class="h3 mb16">租期与计费</h3>' +
       '<div class="kv-grid">' + [['按小时', '弹性按量，适合短时推理与测试'], ['按月', '固定租期，价格更优'], ['按年 / 专属池', '独占资源与专属网络'], ['询价', '企业专属配置与运维保障']].map(function (x) {
@@ -295,7 +227,7 @@
       '<p class="muted mt6">按需开通文档处理、知识问答和办公提效等可配置的企业应用。</p></div>' +
       '<a class="btn btn-outline" href="#' + ENTERPRISE_APPLICATIONS.path + '">查看AI企业应用' + I('chevron', 16) + '</a></div></section>' +
 
-      '<div class="mt32">' + A.sectionHead('能力范围', '我们能交付什么', '智能体开发是一项对外业务服务，但门户不建设可视化工作流编辑器或 Agent 自主编排平台。') +
+      '<div class="mt32">' + A.sectionHead('能力范围', '我们能交付什么', '从企业知识问答到跨系统自动化，按业务场景定制开发。') +
       '<div class="grid g4">' + [
         ['book', '企业知识助手', '文档、制度、项目资料的检索与问答'],
         ['route', '流程智能体', '工单、审核、报表与客服流程自动化'],
@@ -372,7 +304,7 @@
   reg('/about', function () {
     const s = st();
     const html = '<section class="section"><div class="container">' +
-      A.sectionHead('ABOUT US', '关于 智算云创AICloud', 'AI资源与服务综合门户平台 · 一个自主品牌门户，多个独立业务系统，一个统一接入中心。') +
+      A.sectionHead('ABOUT US', '关于智算云创 AICloud', '了解平台服务、运营主体和联系方式。') +
       '<div class="grid g2"><div class="card card-pad"><h3 class="h3 mb16">平台定位</h3>' +
       '<p class="muted" style="line-height:1.95;font-size:13.5px">智算云创AICloud是自主品牌的 AI 综合门户网站，集中展示和连接现有及未来的 AI 资源与服务。平台面向个人、企业、政府及机构客户，提供统一的网站入口、用户账户、产品服务目录、业务跳转、外部系统接入、订单及客户管理能力。</p>' +
       '<p class="muted mt16" style="line-height:1.95;font-size:13.5px">平台本身不重复开发各类专业 AI 应用，而是通过标准接口连接独立业务系统。各业务系统可以由不同团队或供应商建设、部署和运营，智算云创AICloud负责统一展示、用户入口、身份衔接、业务导航和必要的运营管理。</p>' +
@@ -445,7 +377,7 @@
 
       (related.length ? '<div class="mt32">' + A.sectionHead('相关服务', '同分类的其他服务') + '<div class="grid g3">' + related.map(serviceCard).join('') + '</div></div>' : '') +
       '</div></section>';
-    return { html: html, title: s.name };
+    return { html: html, title: s.name, parent: business && business.href };
   });
 
   /* ==================== 登录 / 注册 ==================== */

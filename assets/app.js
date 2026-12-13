@@ -5,6 +5,8 @@
 
   /* ---------------- 图标库（内联 SVG，无外部依赖） ---------------- */
   const P = {
+    mouse: '<rect x="5" y="1.6" width="14" height="20.8" rx="7"/><path d="M12 6v4"/>',
+    stop: '<rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none"/>',
     spark: '<path d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9L12 2z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/>',
     home: '<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-7h6v7"/>',
     cube: '<path d="M12 2l9 5v10l-9 5-9-5V7l9-5z"/><path d="M3 7l9 5 9-5"/><path d="M12 12v10"/>',
@@ -103,7 +105,7 @@
   }
   function logoMark(size) {
     const s = size || 20;
-    return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + P.spark + '</svg>';
+    return '<img src="assets/star-mark.svg" alt="" width="' + s + '" height="' + s + '">';
   }
 
   /* ---------------- 演示状态 ---------------- */
@@ -323,6 +325,7 @@
         parsed.ui = { mobileNav: false, activeTab: {} };
       }
       if (!parsed.ui) parsed.ui = { mobileNav: false, activeTab: {} };
+      parsed.ui.mobileNav = false;
       this.state = parsed;
       memory = parsed;
       const changedBrand = updateSavedBrand(parsed);
@@ -434,18 +437,18 @@
     const body = rows.length ? rows.map(function (r, i) {
       const tds = cols.map(function (c) {
         const val = c.render ? c.render(r, i) : esc(r[c.key] === undefined || r[c.key] === '' ? '—' : r[c.key]);
-        return '<td>' + val + '</td>';
+        return '<td' + (opts.responsive ? ' data-label="' + esc(c.label) + '"' : '') + '>' + val + '</td>';
       }).join('');
       const text = cols.map(function (c) { return c.key && r[c.key] !== undefined ? String(r[c.key]) : ''; }).join(' ').toLowerCase();
       return '<tr data-row="' + tid + '" data-text="' + esc(text) + '">' + tds + '</tr>';
     }).join('') : '<tr><td colspan="' + cols.length + '">' + empty(opts.emptyText || '暂无数据') + '</td></tr>';
     return '<div class="table-wrap"><table class="data" id="' + tid + '"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
-      (opts.footer ? '<div class="pager"><span>' + esc(opts.footer) + '</span><span>共 ' + rows.length + ' 条记录</span></div>' : '');
+      (opts.footer ? '<div class="pager"><span>' + esc(opts.footer) + '</span><span role="status">共 ' + rows.length + ' 条记录</span></div>' : '');
   }
   function toolbar(opts) {
     opts = opts || {};
     return '<div class="toolbar">' +
-      (opts.search !== false ? '<div class="search">' + icon('search') + '<input class="input" type="search" placeholder="' + esc(opts.placeholder || '搜索…') + '" data-filter="' + esc(opts.target || '') + '"></div>' : '') +
+      (opts.search !== false ? '<div class="search">' + icon('search') + '<input class="input" type="search" aria-label="搜索" placeholder="' + esc(opts.placeholder || '搜索…') + '" data-filter="' + esc(opts.target || '') + '"></div>' : '') +
       (opts.selects || []).map(function (s) {
         return '<select class="select" data-select="' + esc(s.key || '') + '">' + s.options.map(function (o) { return '<option value="' + esc(o) + '">' + esc(o) + '</option>'; }).join('') + '</select>';
       }).join('') +
@@ -471,7 +474,13 @@
     }).join('') + '</div><div class="legend"><span><i class="legend-orders"></i>订单量</span><span><i class="legend-revenue"></i>成交额（万元 / 10）</span></div>';
   }
   function donut(items, total, label) {
-    return '<div class="donut-row"><div class="donut"><div class="donut-label">' + esc(total) + '<small>' + esc(label || '总计') + '</small></div></div>' +
+    let start = 0;
+    const slices = items.map(function (item, i) {
+      const from = start;
+      start += Number(item.pct) || 0;
+      return 'var(--chart-series-' + (i + 1) + ', var(--blue)) ' + from + '% ' + start + '%';
+    });
+    return '<div class="donut-row"><div class="donut" style="background:conic-gradient(' + slices.join(',') + ')"><div class="donut-label">' + esc(total) + '<small>' + esc(label || '总计') + '</small></div></div>' +
       '<div class="legend-list">' + items.map(function (i, index) {
         return '<div><i style="background:var(--chart-series-' + (index + 1) + ', ' + esc(i.color) + ')"></i>' + esc(i.name) + '<b>' + i.pct + '%</b></div>';
       }).join('') + '</div></div>';
@@ -506,16 +515,41 @@
 
   /* ---------------- 弹窗 / 提示 ---------------- */
   let modalOk = null;
+  let returnFocus = null;
+
+  function labelFields(area) {
+    area.querySelectorAll('.field > label:not([for])').forEach(function (label) {
+      const control = label.parentElement.querySelector('input,select,textarea');
+      if (!control) return;
+      if (!control.id) control.id = uid('field');
+      label.htmlFor = control.id;
+      if (label.querySelector('em')) control.setAttribute('aria-required', 'true');
+    });
+  }
   function modal(cfg) {
+    if (!document.querySelector('.modal-card')) returnFocus = document.activeElement;
     modalOk = cfg.onOk || null;
     document.getElementById('modal-root').innerHTML =
-      '<div class="modal-backdrop" data-action="modal-backdrop"><div class="modal-card' + (cfg.wide ? ' wide' : '') + '" data-stop="1">' +
-      '<div class="modal-head"><h3 class="h4">' + esc(cfg.title || '') + '</h3><button class="icon-btn" data-action="close-modal">' + icon('x', 16) + '</button></div>' +
+      '<div class="modal-backdrop" data-action="modal-backdrop"><div class="modal-card' + (cfg.wide ? ' wide' : '') + '" role="dialog" aria-modal="true" aria-labelledby="modal-title" data-stop="1">' +
+      '<div class="modal-head"><h3 id="modal-title" class="h4">' + esc(cfg.title || '') + '</h3><button class="icon-btn" data-action="close-modal" aria-label="关闭弹窗">' + icon('x', 16) + '</button></div>' +
       '<div class="modal-body">' + (cfg.body || '') + '</div>' +
       '<div class="modal-foot"><button class="btn btn-outline" data-action="close-modal">' + esc(cfg.cancelText || '取消') + '</button>' +
       (cfg.okText !== null ? '<button class="btn btn-primary" data-action="modal-ok">' + esc(cfg.okText || '确定') + '</button>' : '') + '</div></div></div>';
+    const dialog = document.querySelector('.modal-card');
+    labelFields(dialog);
+    document.getElementById('app').inert = true;
+    document.body.classList.add('modal-open');
+    dialog.querySelector('[data-action="close-modal"]').focus({preventScroll:true});
   }
-  function closeModal() { document.getElementById('modal-root').innerHTML = ''; modalOk = null; }
+  function closeModal() {
+    if (!document.querySelector('.modal-card')) return;
+    document.getElementById('modal-root').innerHTML = '';
+    document.getElementById('app').inert = false;
+    document.body.classList.remove('modal-open');
+    modalOk = null;
+    if (returnFocus && returnFocus.isConnected) returnFocus.focus({preventScroll:true});
+    returnFocus = null;
+  }
   function toast(msg, isErr) {
     const root = document.getElementById('toast-root');
     const el = document.createElement('div');
@@ -610,12 +644,12 @@
     } else {
       actions = '<a class="btn btn-ghost btn-sm" href="#/login">登录</a><a class="btn btn-primary btn-sm" href="#/register">注册</a>';
     }
-    const theme = '<button type="button" class="theme-toggle" data-action="site-theme" aria-label="切换夜间主题" aria-pressed="' + dark + '">' + themeButtonContent(dark) + '</button>';
+    const theme = '<button type="button" class="theme-toggle" data-action="site-theme" aria-label="夜间模式" title="' + (dark ? '切换日间模式' : '切换夜间模式') + '" aria-pressed="' + dark + '">' + themeButtonContent(dark) + '</button>';
     const mobileAccount = me
       ? (isPortal ? '<a class="nav-link" href="#/console">用户中心</a>' : '') + '<button type="button" class="nav-link" data-action="logout">退出登录</button>'
       : '<a class="nav-link" href="#/login">登录</a><a class="nav-link" href="#/register">注册</a>';
     return '<header class="topbar"><div class="topbar-inner">' +
-      '<a class="brand" href="#/"><span class="brand-mark">' + logoMark(20) + '</span><span><span class="brand-name">智算云创AICloud</span><span class="brand-sub" style="display:block">AI资源与服务综合门户</span></span></a>' +
+      '<a class="brand" href="#/"><span class="brand-mark">' + logoMark(20) + '</span><span><span class="brand-name">智算云创<b>AICloud</b></span></span></a>' +
       '<nav class="nav" aria-label="主导航">' + links + '</nav>' +
       '<div class="top-actions">' + theme + actions + '</div>' +
       '<button type="button" class="menu-toggle" data-action="nav-toggle" aria-label="导航菜单" aria-controls="mobile-nav" aria-expanded="' + mobileNavOpen + '">' + icon('menu', 19) + '</button></div>' +
@@ -630,7 +664,7 @@
           const active = activeHref === it.href;
           let badge = '';
           if (it.badge) { const n = Store.unread(); if (n) badge = '<span class="count">' + n + '</span>'; }
-          return '<a class="side-link' + (active ? ' active' : '') + '" href="' + it.href + '">' + icon(it.icon, 17) + '<span>' + esc(it.label) + '</span>' + badge + '</a>';
+          return '<a class="side-link' + (active ? ' active' : '') + '" href="' + it.href + '"' + (active ? ' aria-current="page"' : '') + '>' + icon(it.icon, 17) + '<span>' + esc(it.label) + '</span>' + badge + '</a>';
         }).join('');
       }).join('') +
       '<div class="side-foot">智算云创AICloud平台 · 方案原型 V1.0<br>演示数据，不构成真实业务承诺</div></aside>';
@@ -639,7 +673,7 @@
   function footer() {
     return '<footer class="footer"><div class="container"><div class="footer-grid">' +
       '<div><div class="brand" style="margin-bottom:14px"><span class="brand-mark">' + logoMark(20) + '</span><span><span class="brand-name">智算云创AICloud</span><span class="brand-sub" style="display:block">AI资源与服务综合门户</span></span></div>' +
-      '<p>一个自主品牌门户，多个独立业务系统，一个统一接入中心。平台负责品牌、用户、服务目录、业务入口、接入管理、订单与运营；专业 AI 业务由对应独立系统完成。</p></div>' +
+      '<p>为企业提供 GPU 算力、大模型接入、智能体开发与 AI 企业应用服务。</p></div>' +
       '<div><h5>三大核心业务</h5><a href="#/gpu">AI算力</a><a href="#/models">AI大模型</a><a href="#/agents">AI智能体开发</a></div>' +
       '<div><h5>平台入口</h5><a href="#/console">用户中心</a><a href="#/admin">管理后台</a><a href="#/hub">统一接入中心</a><a href="#/about">关于我们</a><a href="#/login">登录 / 注册</a></div>' +
       '<div><h5>联系与支持</h5><a>商务咨询：400-000-0000（示例）</a><a>邮箱：service@example.com</a><a>工作时间：周一至周五 9:00—18:00</a><a href="#/about">资质与合规信息</a></div>' +
@@ -703,7 +737,7 @@
     if (layout === 'auth') {
       body = topbar(href, layout) + '<main>' + html + '</main>';
     } else if (layout === 'portal') {
-      body = topbar(href, layout) + '<main>' + html + '</main>' + footer();
+      body = topbar(out.parent ? out.parent + path : href, layout) + '<main>' + html + '</main>' + footer();
     } else {
       body = topbar(href, layout) + '<div class="app-shell">' + sidebar(layout, href) +
         '<main class="main-pane">' + html + '</main></div>';
@@ -711,10 +745,15 @@
     const app = document.getElementById('app');
     if (unmountPage) unmountPage();
     document.documentElement.dataset.theme = Store.state.ui.homeTheme === 'dark' ? 'dark' : 'light';
+    app.dataset.layout = layout;
+    app.classList.toggle('is-home', path === '/');
     app.innerHTML = body;
+    labelFields(app);
     unmountPage = out.mount ? out.mount(app) : null;
     renderCount++;
     window.scrollTo({ top: 0, behavior: 'instant' });
+    const selected = app.querySelector('.sidebar .side-link.active');
+    if (selected) selected.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'center' });
     document.title = (out.title ? out.title + ' · ' : '') + '智算云创AICloud · AI资源与服务综合门户平台';
   }
   function go(hash) {
@@ -726,6 +765,7 @@
 
   /* ---------------- 事件委托 ---------------- */
   document.addEventListener('click', function (e) {
+    if (Store.state.ui.mobileNav && !e.target.closest('.mobile-nav,.menu-toggle')) setNav(false);
     const mobileNavLink = e.target.closest('.mobile-nav a');
     if (mobileNavLink && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
       e.preventDefault();
@@ -751,7 +791,17 @@
     const q = (t.value || '').toLowerCase().trim();
     const target = t.getAttribute('data-filter');
     const rows = document.querySelectorAll(target ? '#' + target + ' [data-row]' : 'tr[data-row]');
-    rows.forEach(function (r) { r.style.display = (!q || (r.getAttribute('data-text') || '').indexOf(q) >= 0) ? '' : 'none'; });
+    let visibleCount = 0;
+    rows.forEach(function (r) {
+      const hit = !q || (r.getAttribute('data-text') || '').includes(q) || r.textContent.toLowerCase().includes(q);
+      r.style.display = hit ? '' : 'none';
+      if (hit) visibleCount++;
+    });
+    const table = document.getElementById(target);
+    if (table && table.classList.contains('data')) {
+      const counter = table.parentElement.nextElementSibling?.querySelector('[role="status"]');
+      if (counter) counter.textContent = visibleCount ? '共 ' + visibleCount + ' 条记录' : '没有匹配结果，请更换关键词';
+    }
   });
   document.addEventListener('change', function (e) {
     const t = e.target;
@@ -766,22 +816,34 @@
     });
   });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') closeModal();
-    if (e.key === 'Enter' && document.querySelector('.modal-backdrop')) {
+    if (e.key === 'Escape') {
+      closeModal();
+      if (Store.state.ui.mobileNav) {
+        setNav(false);
+        document.querySelector('.menu-toggle').focus();
+      }
+    }
+    if (e.key === 'Enter' && e.target.matches('.auth-form input:not([type=checkbox])') && !e.isComposing) {
+      const submit = e.target.closest('.auth-form').querySelector('[data-action="do-login"],[data-action="do-register"]');
+      if (submit) { e.preventDefault(); submit.click(); }
+      return;
+    }
+    if (e.key === 'Enter' && !e.isComposing && document.querySelector('.modal-backdrop')) {
       const t = e.target;
       if (t && t.tagName === 'INPUT') { e.preventDefault(); const btn = document.querySelector('[data-action="modal-ok"]'); if (btn) btn.click(); }
     }
   });
-  window.addEventListener('hashchange', function () { closeModal(); render(); });
+  window.addEventListener('hashchange', function () { closeModal(); Store.state.ui.mobileNav = false; render(); });
 
   /* 框架级 actions */
-  action('nav-toggle', function (button) {
-    const expanded = !Store.state.ui.mobileNav;
+  function setNav(expanded) {
+    const button = document.querySelector('.menu-toggle');
     Store.state.ui.mobileNav = expanded;
-    Store.save();
+    button.innerHTML = icon(expanded ? 'x' : 'menu', 19);
     document.getElementById('mobile-nav').classList.toggle('open', expanded);
     button.setAttribute('aria-expanded', String(expanded));
-  });
+  }
+  action('nav-toggle', function () { setNav(!Store.state.ui.mobileNav); });
   action('site-theme', function (button) {
     const dark = Store.state.ui.homeTheme !== 'dark';
     const theme = dark ? 'dark' : 'light';
@@ -790,6 +852,7 @@
     document.documentElement.dataset.theme = theme;
     button.setAttribute('aria-pressed', String(dark));
     button.innerHTML = themeButtonContent(dark);
+    button.title = dark ? '切换日间模式' : '切换夜间模式';
   });
   action('logout', function () {
     Store.state.ui.mobileNav = false;
