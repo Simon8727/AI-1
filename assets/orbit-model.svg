@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <title>AI 大模型 · 星系网络</title>
+  <defs>
+    <linearGradient id="curl" x1="16" y1="55" x2="74" y2="14" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2748ed"/><stop offset=".25" stop-color="#127aff"/><stop offset=".67" stop-color="#54dbff"/><stop offset="1" stop-color="#f3feff"/>
+    </linearGradient>
+    <linearGradient id="veil" x1="25" y1="30" x2="74" y2="63" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#edfaff"/><stop offset=".28" stop-color="#8989ff"/><stop offset=".6" stop-color="#4a48e1"/><stop offset="1" stop-color="#202574"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="9" y1="46" x2="54" y2="15" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#80ccff"/><stop offset=".5" stop-color="#eeffff"/><stop offset="1" stop-color="#82f8ff"/>
+    </linearGradient>
+    <radialGradient id="sky" cx=".5" cy=".5" r=".5">
+      <stop stop-color="white"/><stop offset=".19" stop-color="#bffcff"/><stop offset=".42" stop-color="#418cff"/><stop offset=".82" stop-color="#181b82"/><stop offset="1" stop-color="#091548"/>
+    </radialGradient>
+    <radialGradient id="orb" cx=".3" cy=".29" r=".77">
+      <stop stop-color="white"/><stop offset=".23" stop-color="#a9ffff"/><stop offset=".57" stop-color="#47ccff"/><stop offset="1" stop-color="#273abd"/>
+    </radialGradient>
+    <path id="spark" d="M0-16C2-4 4-2 16 0 4 2 2 4 0 16-2 4-4 2-16 0-4-2-2-4 0-16Z"/>
+    <g id="arm">
+      <path d="M12 68C4 36 39-2 81 12 48 12 23 27 20 49 26 28 45 20 63 21 78 22 90 31 94 46 82 34 59 32 45 44 34 53 33 70 42 80 25 76 16 61 19 45 14 51 12 58 12 68Z" fill="url(#veil)"/>
+      <path d="M12 68C7 39 34 5 76 11 48 13 26 32 27 52 27 66 34 73 42 80 24 77 12 57 21 39 15 47 12 57 12 68Z" fill="url(#curl)" stroke="url(#shine)" stroke-width="1.9" stroke-linejoin="round"/>
+      <path d="M28 52C30 33 50 18 75 27 58 25 37 33 36 54 36 60 38 65 41 69 33 66 29 60 28 52Z" fill="url(#curl)"/>
+      <path d="M27 51C31 26 64 7 91 38" stroke="url(#shine)" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M20 41C24 22 43 11 61 11M30 52C32 38 46 29 59 28" stroke="white" stroke-opacity=".75" stroke-width="1.5"/>
+      <circle cx="52" cy="14" r="6.5" stroke="#b1f9ff" stroke-width="1.6" fill="url(#orb)"/>
+      <circle cx="76" cy="26" r="3.6" fill="#ccedff"/>
+      <circle cx="34" cy="56" r="2.3" fill="#dae8ff"/>
+    </g>
+  </defs>
+  <circle cx="64" cy="64" r="43" fill="url(#sky)"/>
+  <g transform="rotate(-12 64 64)">
+    <use href="#arm"/><use href="#arm" transform="rotate(120 64 64)"/><use href="#arm" transform="rotate(240 64 64)"/>
+  </g>
+  <use href="#spark" transform="translate(64 64) scale(1.67)" fill="#7af8ff"/>
+  <use href="#spark" transform="translate(64 64) scale(1.39)" fill="white"/>
+  <use href="#spark" transform="translate(95 15) scale(.61)" fill="#c7faff"/>
+  <use href="#spark" transform="translate(16 91) scale(.45)" fill="#99efff"/>
+</svg>

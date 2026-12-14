@@ -1,5 +1,4 @@
-/* 智算云创 · 首页淡蓝星空
-   三维星环与星尘、拖动轨迹及单击星芒。同一组特效用于真人操作和演示。 */
+/* 全屏星轨和星芒，按需绘制，不接管链接或触摸事件。 */
 (function (A) {
   'use strict';
   const TAU = Math.PI * 2,
@@ -72,205 +71,6 @@
     if (k < 0.006 || r <= 0) return;
     g.globalAlpha = Math.min(1, k);
     g.drawImage(img, x - r, y - h, 2 * r, 2 * h);
-  }
-  function createScene(root) {
-    const $ = (s) => root.querySelector(s);
-    const c = $('#sky'),
-      g = c.getContext('2d', { alpha: false }),
-      base = $('#plate'),
-      rng = random(3391);
-    let W, H, L, X, Y, mobile, drawWidth, shade;
-    const drift = Array.from({ length: 760 }, () => [
-      rng() * 1820 - 80,
-      rng() * 850 - 50,
-      rng(),
-      rng(),
-      rng() * TAU,
-      rng()
-    ]);
-    const fixed = [
-      [775, 35],
-      [876, 138],
-      [1115, 61],
-      [1421, 85],
-      [1638, 125],
-      [1508, 136],
-      [1600, 424],
-      [947, 571],
-      [810, 379],
-      [836, 304],
-      [937, 350],
-      [830, 495],
-      [1598, 256],
-      [994, 248],
-      [1224, 415]
-    ];
-    const ring = Array.from({ length: 1450 }, (_, i) => {
-      let radius = 421 + 19 * (rng() + rng() + rng() - 1.5),
-        thick = rng() ** 4;
-      return [
-        rng() * TAU,
-        radius + thick * (rng() - 0.5) * 125,
-        (rng() - 0.5) * (8 + thick * 56),
-        rng(),
-        rng() * TAU,
-        i % 37 === 0
-      ];
-    });
-    // Real particles on near-edge-on circular orbits. Positive depth crosses in front of the planet.
-    const cs = cos(-0.315),
-      sn = sin(-0.315),
-      incl = 0.133,
-      sl = Math.sqrt(1 - incl * incl);
-    function position(a, r, z) {
-      const x = r * cos(a),
-        p = r * sin(a),
-        y = p * incl - sl * z,
-        d = p * sl + incl * z,
-        scale = 6000 / (6000 - d);
-      const px = 1226 + (cs * x - sn * y) * scale,
-        py = 358 + (sn * x + cs * y) * scale;
-      const k = d < 0 ? smooth((Math.hypot(px - 1277, py - 367) - 245) / 15) : 1;
-      return [px, py, k, scale];
-    }
-    function meteor(t, begin, duration, x0, y0, x1, y1, s) {
-      const p = (t - begin) / duration;
-      if (p < 0 || p > 1) return;
-      const k = sin(Math.PI * p) ** 1.4,
-        x = lerp(x0, x1, p),
-        y = lerp(y0, y1, p),
-        len = s * (70 + 110 * k);
-      g.save();
-      g.translate(x, y);
-      g.rotate(Math.atan2(y0 - y, x0 - x));
-      const grad = g.createLinearGradient(0, 0, len, 0);
-      grad.addColorStop(0, 'white');
-      grad.addColorStop(0.3, 'rgba(231,250,255,.7)');
-      grad.addColorStop(1, 'rgba(255,255,255,0)');
-      g.globalAlpha = k;
-      g.fillStyle = grad;
-      g.beginPath();
-      g.moveTo(0, -1.35 * s);
-      g.lineTo(len, 0);
-      g.lineTo(0, 1.35 * s);
-      g.fill();
-      stamp(g, glow, len * 0.25, 0, len * 0.69, k * 0.49, s * 4.1);
-      stamp(g, glow, 0, 0, 18 * s, k);
-      g.restore();
-      stamp(g, white, x, y, 14 * s, k);
-    }
-    // Vary the perspective of wisps with depth. Only translucent cloud vapor is animated.
-    const wisps = Array.from({ length: 170 }, (_, i) => {
-      const z = rng() * 1.6 - 1.1,
-        x = (rng() - 0.5) * 2440,
-        y = 282 + sin(x * 0.004) * 57 + (rng() + rng() - 1) * 75;
-      return [x, y, z, rng() * 113 + 54, rng() * TAU];
-    });
-    function resize(w, h, portrait) {
-      W = c.width = w;
-      H = c.height = h;
-      mobile = portrait;
-      L = mobile ? Math.max((0.627 * H) / 941, W / 1660) : Math.max(W / 1672, (H * 0.83) / 941);
-      X = mobile ? Math.max(W - 1672 * L, Math.min(0, 0.5 * W - 1250 * L)) : (W - 1672 * L) * 0.87;
-      Y = mobile ? 0 : Math.min(0, (H - 941 * L) * 0.26);
-      if (!mobile && W / H > 2.23) {
-        L = H / 747;
-        X = W - 1672 * L;
-        Y = 0;
-      }
-      drawWidth = 1672 * L;
-      const bottom = 941 * L + Y,
-        stop = Math.min(1, bottom / H);
-      shade = g.createLinearGradient(0, 0, 0, H);
-      shade.addColorStop(0, 'rgba(239,249,255,0)');
-      shade.addColorStop(stop * (mobile ? 0.7 : 0.86), 'rgba(239,249,255,0)');
-      shade.addColorStop(stop, bottom < H - 1 ? '#eff9ff' : 'rgba(239,249,255,.22)');
-      shade.addColorStop(1, '#edf7ff');
-    }
-    function draw(t) {
-      g.globalAlpha = 1;
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.fillStyle = '#eff9ff';
-      g.fillRect(0, 0, W, H);
-      g.drawImage(base, X, Y, drawWidth, 941 * L);
-      if (X > 0) {
-        let fade = g.createLinearGradient(X, 0, X + 300 * L, 0);
-        fade.addColorStop(0, '#eff9ff');
-        fade.addColorStop(1, 'rgba(239,249,255,0)');
-        g.fillStyle = fade;
-        g.fillRect(X - 1, 0, 302 * L, H);
-      }
-      g.setTransform(L, 0, 0, L, X, Y);
-      g.fillStyle = '#ffffff';
-      for (let [x, y, z, b, seed, spd] of drift) {
-        const k = 1 / (1 - 0.14 * z),
-          dt = (t * TAU) / 16;
-        let u = 837 + (x - 837) * k + (6 + z * 14) * sin(seed + dt),
-          v = 410 + (y - 410) * k + 9 * cos(seed + dt);
-        let lum = (0.57 + 0.42 * cos(seed + dt * (2 + Math.floor(spd * 5)))) * smooth(u / 750);
-        if (b > 0.966) {
-          stamp(g, white, u, v, 3 + 8 * lum, lum);
-          continue;
-        }
-        g.globalAlpha = lum * 0.84;
-        let r = (0.6 + z * 1.8) * k;
-        g.fillRect(u, v, r, r);
-      }
-      for (let i = 0; i < fixed.length; i++) {
-        let [x, y] = fixed[i],
-          k = (0.5 + 0.5 * sin(((t * TAU) / 16) * (4 + (i % 5)) + i * 1.915)) ** 3;
-        stamp(g, glow, x, y, 22 + k * 27, 0.05 + k * 0.29);
-        stamp(g, white, x, y, 8 + k * 13, k * 0.68);
-        if (i % 3 === 1) stamp(g, glow, x, y, 65, k * 0.39, 1.3);
-      }
-      const tick = (TAU * t) / 16;
-      for (let [start, r, alt, size, phase, big] of ring) {
-        let a = start - tick,
-          [x, y, k, f] = position(a, r, alt);
-        if (!k) continue;
-        let lumi = 0.48 + 0.46 * sin(phase + tick * 6),
-          s = (0.6 + size * 1.55) * f;
-        if (big) {
-          stamp(g, white, x, y, (3.2 + lumi * 6) * f, k * lumi * 0.84);
-          continue;
-        }
-        g.globalAlpha = k * lumi * 0.79;
-        g.fillRect(x, y, s, s);
-      }
-      for (let j = 0; j < 3; j++) {
-        const a = 2.32 - tick + (TAU * j) / 3;
-        const [x, y, k] = position(a, 419 + j * 5, j * 2 - 1);
-        const pulse = 0.68 + 0.3 * sin(5 * tick + j);
-        let alpha = k * (j === 0 ? 1 : 0.7);
-        for (let n = 1; n < 62; n++) {
-          const [u, v, vis] = position(a + n * 0.004, 419 + j * 5, j * 2 - 1);
-          stamp(g, glow, u, v, 3.7, (1 - n / 62) ** 2 * 0.57 * vis);
-        }
-        stamp(g, glow, x, y, 29, 0.64 * alpha);
-        stamp(g, white, x, y, 12 + 11 * pulse, alpha);
-        stamp(g, glow, x, y, 48, pulse * alpha * 0.67, 1.8);
-      }
-      const loop = t % 16;
-      meteor(loop, 0.07, 2.02, 1075, 54, 645, 287, 0.95);
-      meteor(loop, 3.15, 1.44, 734, 65, 493, 221, 0.7);
-      meteor(loop, 12.07, 1.54, 1463, 51, 1165, 236, 0.8);
-      meteor(loop, 5.9, 1.66, 1691, 253, 1405, 438, 0.72);
-      meteor(loop, 8.15, 2.16, 920, 35, 482, 304, 1.13);
-      meteor(loop, 8.78, 1.6, 962, 86, 631, 286, 0.56);
-      meteor(loop, 13.83, 1.98, 1042, 175, 664, 384, 0.91);
-      for (const [x, y, z, r, phase] of wisps) {
-        const theta = tick + phase;
-        const f = 3.7 / (3.7 - z),
-          u = 830 + (x + 85 * sin(theta) + 26 * z) * f,
-          v = 450 + (y + 22 * sin(theta + z)) * f;
-        stamp(g, glow, u, v, r * 1.7 * f, 0.1 * (0.88 + 0.12 * sin(theta)), r * 0.52 * f);
-      }
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.globalAlpha = 1;
-      g.fillStyle = shade;
-      g.fillRect(0, 0, W, H);
-    }
-    return { resize, draw };
   }
   function createEffects(c) {
     const g = c.getContext('2d'),
@@ -659,380 +459,62 @@
     return { start, move, end, resize, draw, reset, alive: () => active };
   }
 
-  A.mountStarfield = function (root) {
-    const hero = root.querySelector('.home-hero');
-    const $ = (s) => hero.querySelector(s);
-    const demo = $('#demo'),
-      pause = $('#pause'),
-      sky = $('#sky'),
-      fx = root.querySelector('#fx'),
-      plate = $('#plate'),
-      pointer = $('#playhand');
-    const menu = root.querySelector('.topbar');
-    const cleanup = new AbortController();
-    function listen(target, event, fn, options) {
-      target.addEventListener(event, fn, { ...options, signal: cleanup.signal });
-    }
-    function pinned() {
-      if (playback) setDemo(false);
-      menu.classList.toggle('is-pinned', window.scrollY > 10);
-    }
-    const mouse = pointer.getContext('2d');
-    if (!window.ResizeObserver || !window.IntersectionObserver) return () => cleanup.abort();
-    if (!mouse || !fx.getContext('2d') || !sky.getContext('2d', { alpha: false }))
-      return () => cleanup.abort();
-
-    const scene = createScene(hero),
-      effects = createEffects(fx);
+  A.mountStarfield = function(root, signal) {
+    const canvas = root.querySelector('#fx');
+    if (!canvas || !canvas.getContext('2d')) return;
+    const effects = createEffects(canvas);
     const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-    let W = 0,
-      H = 0,
-      portrait = false,
-      paused = reduce.matches || A.Store.state.ui.heroMotionPaused === true;
-    let playback = false,
-      pt = -1,
-      pid = null,
-      now = 0,
-      bgTime = 0,
-      visible = false,
-      lastTick = 0,
-      ready = false,
-      lastBg = -1,
-      raf = 0;
-    let factorX = 1,
-      factorY = 1,
-      origin = null,
-      blockClick = false;
-    pinned();
-    listen(window, 'scroll', pinned, { passive: true });
-
-    // 背景按首屏排版，前景只分配一张视口尺寸的画布。
-    function size() {
-      const w = hero.clientWidth,
-        h = hero.clientHeight;
-      const vw = fx.clientWidth,
-        vh = fx.clientHeight;
-      if (!w || !h || !vw || !vh) return;
-      const ratio = Math.min(devicePixelRatio || 1, 2, 2320 / Math.max(w, vw), 2160 / Math.max(h, vh));
-      const width = Math.round(w * ratio),
-        height = Math.round(h * ratio);
-      const overlayW = Math.round(vw * ratio),
-        overlayH = Math.round(vh * ratio);
-      const mobile = matchMedia(
-        '(max-aspect-ratio:11/10),(max-width:680px) and (orientation:portrait)'
-      ).matches;
-      const redraw = width !== W || height !== H || mobile !== portrait;
-      if (!redraw && fx.width === overlayW && fx.height === overlayH) return;
-      W = width;
-      H = height;
-      portrait = mobile;
-      if (playback) setDemo(false);
-      pid = null;
-      origin = null;
-      factorX = overlayW / vw;
-      factorY = overlayH / vh;
-      effects.resize(overlayW, overlayH, portrait);
-      if (redraw && ready) paintSky();
-      wake();
-    }
-    function paintSky() {
-      scene.resize(W, H, portrait);
-      scene.draw(bgTime);
-      lastBg = bgTime;
-      sky.hidden = false;
-      plate.hidden = true;
-    }
-    // 演示轨迹由画面相对坐标定义，竖屏时只在上方天空演示。
-    const moves = [
-      [0, 0.48, 0.51],
-      [1.32, 0.566, 0.306, 0.493, 0.515, 0.51, 0.32],
-      [1.65, 0.566, 0.306],
-      [2.74, 0.493, 0.573, 0.546, 0.316, 0.489, 0.495],
-      [2.97, 0.493, 0.573],
-      [4.29, 0.759, 0.274, 0.552, 0.746, 0.672, 0.301],
-      [5.36, 0.691, 0.451, 0.957, 0.198, 0.866, 0.687],
-      [6.73, 0.908, 0.533, 0.545, 0.239, 0.736, 0.688],
-      [6.95, 0.908, 0.533],
-      [8.27, 0.829, 0.322, 0.979, 0.465, 0.885, 0.29],
-      [8.73, 0.829, 0.322],
-      [9.64, 0.639, 0.537, 0.75, 0.324, 0.679, 0.49],
-      [10.05, 0.639, 0.537],
-      [10.88, 0.507, 0.36, 0.59, 0.518, 0.555, 0.367],
-      [11.02, 0.507, 0.36],
-      [12.27, 0.811, 0.596, 0.638, 0.236, 0.702, 0.673],
-      [13.14, 0.765, 0.384, 0.97, 0.492, 0.904, 0.268],
-      [14.53, 0.493, 0.64, 0.613, 0.497, 0.594, 0.721],
-      [14.8, 0.493, 0.64],
-      [15.75, 0.435, 0.77, 0.526, 0.714, 0.466, 0.765],
-      [16, 0.435, 0.77]
-    ];
-    const events = [
-      [1.33, 1],
-      [1.46, 0],
-      [2.86, 1],
-      [6.85, 0],
-      [8.34, 1],
-      [8.48, 0],
-      [9.7, 1],
-      [9.83, 0],
-      [10.95, 1],
-      [14.66, 0]
-    ];
-    function point(t) {
-      let i = 1;
-      while (i < moves.length - 1 && t > moves[i][0]) i++;
-      let a = moves[i - 1],
-        b = moves[i],
-        u = clamp((t - a[0]) / (b[0] - a[0])),
-        v = 1 - u;
-      function coord(j) {
-        return (
-          v * v * v * a[j] +
-          3 * v * v * u * (b[j + 2] ?? a[j]) +
-          3 * v * u * u * (b[j + 4] ?? b[j]) +
-          u * u * u * b[j]
-        );
-      }
-      const x = coord(1),
-        y = coord(2);
-      return portrait ? [(0.07 + (x - 0.42) * 1.62) * W, (0.104 + (y - 0.18) * 0.64) * H] : [x * W, y * H];
-    }
-    function cursor(x, y, t, pressed) {
-      mouse.clearRect(0, 0, W, H);
-      let a = smooth((t - 0.38) / 0.64) * (1 - smooth((t - 14.98) / 0.66));
-      if (a <= 0) return;
-      const f = portrait ? W / 544 : W / 1550;
-      mouse.save();
-      mouse.translate(x, y);
-      mouse.scale(f, f);
-      mouse.globalAlpha = a;
-      mouse.shadowColor = '#0f43884a';
-      mouse.shadowBlur = 5 * f;
-      mouse.shadowOffsetY = 2 * f;
-      if (portrait) {
-        mouse.strokeStyle = '#0c69dd';
-        mouse.fillStyle = pressed ? '#ffffffac' : '#ffffff5c';
-        mouse.lineWidth = 1.2;
-        mouse.beginPath();
-        mouse.arc(0, 0, pressed ? 12 : 16, 0, TAU);
-        mouse.fill();
-        mouse.stroke();
-      } else {
-        if (pressed) mouse.scale(0.88, 0.88);
-        mouse.fillStyle = pressed ? '#1064d9' : '#153665';
-        mouse.strokeStyle = '#fff';
-        mouse.lineJoin = 'round';
-        mouse.lineWidth = 1.75;
-        mouse.beginPath();
-        mouse.moveTo(0.2, 0);
-        mouse.lineTo(3.5, 22);
-        mouse.lineTo(8.2, 16.1);
-        mouse.lineTo(12.8, 25.5);
-        mouse.lineTo(17.2, 23.3);
-        mouse.lineTo(12.4, 14);
-        mouse.lineTo(20, 13.2);
-        mouse.closePath();
-        mouse.fill();
-        mouse.stroke();
-      }
-      mouse.restore();
-    }
-    function simulate(t, clock) {
-      // 演示指针属于首屏，投射到独立的前景时需考虑页面滚动。
-      const r = hero.getBoundingClientRect();
-      const project = ([x, y]) => [
-        (r.left + (x * r.width) / W) * factorX,
-        (r.top + (y * r.height) / H) * factorY
-      ];
-      let down = false;
-      for (const [at, pressed] of events) {
-        if (t < at) break;
-        if (pt < at) {
-          let [x, y] = project(point(at));
-          if (pressed) effects.start(x, y, clock + at - t);
-          else effects.end(x, y, clock + at - t);
-        }
-        down = !!pressed;
-      }
-      const [x, y] = point(t);
-      if (t > 0.48 && t < 15.4) effects.move(...project([x, y]), clock);
-      cursor(x, y, t, down);
-      pt = t;
-    }
-
-    function setDemo(flag) {
-      playback = flag;
-      pt = 0;
-      effects.reset();
-      pid = null;
-      pointer.hidden = !flag;
-      pointer.width = flag ? W : 1;
-      pointer.height = flag ? H : 1;
-      demo.innerHTML =
-        A.icon(flag ? 'stop' : 'play', 16) + '<span>' + (flag ? '停止演示' : '星空演示') + '</span>';
-      demo.setAttribute('aria-pressed', String(flag));
-      if (flag) wake();
-    }
-    function setPause(p) {
-      paused = p;
-      pause.title = p ? '播放星空动画' : '暂停星空动画';
-      pause.setAttribute('aria-label', pause.title);
-      pause.innerHTML = A.icon(p ? 'play' : 'pause', 18);
-      if (p) {
-        if (playback) setDemo(false);
-        effects.reset();
-        pid = null;
-        origin = null;
-      }
-      hero.classList.toggle('paused', p);
-      wake();
-    }
-    // 首屏离开视口时仅停绘背景。下方页面按需启动短暂的指针动画。
-    function needsFrame() {
-      return !document.hidden && (playback || (!paused && ((ready && visible) || effects.alive())));
+    const options = { capture: true, passive: true, signal };
+    let frame = 0, pointer = null, ratio = 1;
+    const time = () => performance.now() / 1000;
+    function draw() {
+      frame = 0;
+      effects.draw(time());
+      if (effects.alive()) wake();
     }
     function wake() {
-      if (raf || !needsFrame()) return;
-      lastTick = performance.now();
-      raf = requestAnimationFrame(tick);
+      if (!frame && !document.hidden) frame = requestAnimationFrame(draw);
     }
-    function tick(ms) {
-      raf = 0;
-      if (!needsFrame()) return;
-      const dt = Math.max(0, Math.min(0.1, (ms - lastTick) * 0.001));
-      lastTick = ms;
-      now += dt;
-      if (!paused && ready && visible) {
-        bgTime += dt;
-        if (bgTime - lastBg >= 0.031) {
-          scene.draw(bgTime);
-          lastBg = bgTime;
-        }
-      }
-      if (playback) {
-        if (pt + dt >= 16) setDemo(false);
-        else simulate(pt + dt, now);
-      }
-      effects.draw(now);
-      if (needsFrame()) raf = requestAnimationFrame(tick);
+    function reset() {
+      pointer = null;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      effects.reset();
     }
-    function local(e) {
-      return [e.clientX * factorX, e.clientY * factorY, now];
+    function resize() {
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      ratio = Math.min(devicePixelRatio || 1, 2, 2450 / Math.max(w, h));
+      reset();
+      effects.resize(Math.round(w*ratio), Math.round(h*ratio), w < h);
     }
-    const observe = { capture: true, passive: true };
-    function cancel() {
-      if (pid !== null) effects.end(0, 0, now, true);
-      pid = origin = null;
-      if (playback) setDemo(false);
-    }
-    // 被动监听，不把指针捕获到画布。按键、表单和链接仍收到原事件。
-    listen(
-      root,
-      'pointerdown',
-      (e) => {
-        blockClick = false;
-        if (!e.isPrimary || e.button !== 0) return;
-        if (playback && !demo.contains(e.target)) setDemo(false);
-        if (paused || playback || demo.contains(e.target) || pause.contains(e.target)) return;
-        pid = e.pointerId;
-        origin = { x: e.clientX, y: e.clientY, control: e.target.closest('a,button') };
-        effects.start(...local(e));
-        wake();
-      },
-      observe
-    );
-    listen(
-      window,
-      'pointermove',
-      (e) => {
-        if (paused || playback || !e.isPrimary || document.hidden) return;
-        if (pid !== null && e.pointerId !== pid) return;
-        if (pid === null && (e.pointerType === 'touch' || !root.contains(e.target))) return;
-        if (origin && origin.control && Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 9)
-          blockClick = true;
-        effects.move(...local(e));
-        wake();
-      },
-      observe
-    );
+    function coords(e) { return [e.clientX * ratio, e.clientY * ratio, time()]; }
+    root.addEventListener('pointerdown', e => {
+      if (!e.isPrimary || e.button !== 0 || reduce.matches) return;
+      pointer = e.pointerId;
+      effects.start(...coords(e));
+      wake();
+    }, options);
+    window.addEventListener('pointermove', e => {
+      if (reduce.matches || document.hidden || !e.isPrimary || root.inert) return;
+      if (pointer === null && (!root.contains(e.target) || e.pointerType === 'touch')) return;
+      if (pointer !== null && e.pointerId !== pointer) return;
+      effects.move(...coords(e));
+      wake();
+    }, options);
     function finish(e) {
-      if (e.pointerId !== pid) return;
-      effects.end(...local(e), e.type !== 'pointerup');
-      pid = origin = null;
+      if (pointer !== e.pointerId) return;
+      pointer = null;
+      effects.end(...coords(e), e.type !== 'pointerup');
       wake();
     }
-    listen(window, 'pointerup', finish, observe);
-    listen(window, 'pointercancel', finish, observe);
-    // 部分浏览器在原生滚动开始后取消 PointerEvent，继续采样单指坐标而不阻断滚动。
-    listen(
-      root,
-      'touchmove',
-      (e) => {
-        if (e.touches.length !== 1 || paused || playback || pid !== null) return;
-        effects.move(...local(e.touches[0]));
-        wake();
-      },
-      observe
-    );
-    listen(root, 'dragstart', (e) => {
-      if (pid !== null && e.target.closest('a,img')) e.preventDefault();
-    });
-    listen(
-      root,
-      'click',
-      (e) => {
-        if (!blockClick || !e.detail) return;
-        blockClick = false;
-        e.preventDefault();
-        e.stopPropagation();
-      },
-      { capture: true }
-    );
-    listen(window, 'blur', cancel);
-    listen(document, 'keydown', (e) => {
-      if (e.key === 'Escape') cancel();
-    });
-    listen(demo, 'click', () => setDemo(!playback));
-    listen(pause, 'click', () => {
-      cancel();
-      setPause(!paused);
-      A.Store.state.ui.heroMotionPaused = paused;
-      A.Store.save();
-    });
-    listen(reduce, 'change', () => setPause(reduce.matches || A.Store.state.ui.heroMotionPaused === true));
-    listen(document, 'visibilitychange', () => {
-      if (document.hidden) {
-        cancelAnimationFrame(raf);
-        raf = 0;
-        cancel();
-        effects.reset();
-      } else wake();
-    });
-    const resizeObserver = new ResizeObserver(size);
-    const viewing = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      if (!visible && playback) setDemo(false);
-      wake();
-    });
-    function start() {
-      if (ready || cleanup.signal.aborted || !plate.naturalWidth) return;
-      ready = true;
-      paintSky();
-      wake();
-    }
-    size();
-    setPause(paused);
-    $('.star-controls').hidden = false;
-    resizeObserver.observe(hero);
-    resizeObserver.observe(fx);
-    viewing.observe(hero);
-    if (plate.complete) start();
-    else listen(plate, 'load', start);
-    return function () {
-      cleanup.abort();
-      cancelAnimationFrame(raf);
-      resizeObserver.disconnect();
-      viewing.disconnect();
-    };
+    window.addEventListener('pointerup', finish, options);
+    window.addEventListener('pointercancel', finish, options);
+    window.addEventListener('blur', reset, options);
+    document.addEventListener('visibilitychange', reset, options);
+    reduce.addEventListener('change', reset, {signal});
+    const observer = new ResizeObserver(resize);
+    resize();
+    observer.observe(canvas);
+    signal.addEventListener('abort', () => { observer.disconnect(); reset(); }, {once:true});
   };
 })(window.AIYC);
