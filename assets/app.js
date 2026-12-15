@@ -877,7 +877,7 @@
     if (unmountPage) unmountPage();
     document.documentElement.dataset.theme = Store.state.ui.homeTheme === 'dark' ? 'dark' : 'light';
     app.dataset.layout = layout;
-    app.classList.toggle('is-home', path === '/voyage');
+    app.classList.toggle('is-home', path === '/' || path === '/voyage');
     app.innerHTML = body;
     labelFields(app);
     unmountPage = out.mount ? out.mount(app) : null;

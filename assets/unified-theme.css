@@ -1,0 +1,126 @@
+/* 全站对齐首页：业务页沿用首页的页头几何、字号节奏与深空配色。
+   首页（#app.is-home）由 voyage.css 定义，这里把同一套规范推广到门户其它页面：
+   深空底 + 冰蓝色调 + 相同的左右边界（--edge）与页头尺寸。 */
+
+:root { --edge: clamp(32px, 5.15vw, 136px); }
+
+/* ---- 深空配色：门户始终沿用首页的夜间基调 ---- */
+[data-layout='portal'] {
+  color-scheme: dark;
+  --bg: #061025;
+  --surface: #0e1f38;
+  --surface-muted: #12263f;
+  --header: #071429;
+  --ink: #eef7ff;
+  --ink-2: #d7e8fa;
+  --muted: #a9c2dd;
+  --muted-2: #95b0cc;
+  --line: #23415f;
+  --line-2: #1b3550;
+  --control-line: #5d86aa;
+  --blue: #a9dcff;
+  --blue-050: #142c48;
+  --blue-100: #1b3a5c;
+  --on-accent: #062038;
+  --mark: #83c4f2;
+  --green: #a2e1cb;
+  --green-bg: #1d3a38;
+  --orange: #ffd0a6;
+  --orange-bg: #3d2b26;
+  --red: #ffc1cc;
+  --red-bg: #40232f;
+  --cyan: #a9deea;
+  --cyan-bg: #12303c;
+  --shadow: 0 8px 23px #02080f4d;
+  --shadow-md: 0 10px 30px #02080f73;
+  --shadow-lg: 0 18px 46px #02080f99;
+  --grad: linear-gradient(125deg, #1d4f7d, #26689b);
+  --grad-soft: linear-gradient(125deg, var(--surface), var(--blue-050));
+}
+
+/* ---- 几何对齐：左右边界与首页完全一致 ---- */
+[data-layout='portal'] {
+  background: #03091a;
+  color: var(--ink);
+}
+[data-layout='portal'] .topbar-inner,
+[data-layout='portal'] .container {
+  width: auto;
+  max-width: none;
+  margin-inline: var(--edge);
+}
+
+/* 业务页头图沿用深色星空遮罩，避免在深空底上出现整块亮色 */
+[data-layout='portal'] .section .container > .detail-hero,
+[data-layout='portal'] .section .container > .section-head:first-child {
+  --skyVeil: linear-gradient(95deg, #0e2544 0%, #0e2544eb 43%, #0b1e3a66 95%);
+  border-color: var(--line);
+}
+
+/* ---- 页头：与首页同高、同色、同玻璃质感 ---- */
+[data-layout='portal'] .topbar {
+  height: clamp(78px, 10.8vh, 108px);
+  background: color-mix(in srgb, #03091a 86%, transparent);
+  box-shadow: 0 1px 0 #ffffff12;
+  color: #eaf4ff;
+  backdrop-filter: blur(16px);
+}
+[data-layout='portal'] .topbar-inner { height: 100%; }
+
+[data-layout='portal'] .brand { font-size: clamp(19px, 1.48vw, 30px); letter-spacing: .015em; gap: .46em; color: #f2f8ff; }
+[data-layout='portal'] .brand-name { color: #f2f8ff; }
+[data-layout='portal'] .brand-name b { color: #ecf7ff; font-weight: 600; letter-spacing: -.025em; }
+[data-layout='portal'] .brand-sub { color: #a9c2dd; }
+[data-layout='portal'] .brand-mark { width: 2.24em; height: 2.2em; margin-left: 0; }
+
+[data-layout='portal'] .nav { gap: clamp(15px, 2vw, 50px); }
+[data-layout='portal'] .nav-link {
+  color: #deeafa;
+  font-size: clamp(14px, 1vw, 19px);
+  font-weight: 500;
+  letter-spacing: .018em;
+}
+[data-layout='portal'] .nav-link:is(.active, :hover) { color: #fff; text-shadow: 0 0 12px #6cbaff; }
+[data-layout='portal'] .nav .nav-link.active:after {
+  left: calc(50% - 12px);
+  right: auto;
+  width: 24px;
+  height: 2px;
+  background: #a5edff;
+  box-shadow: 0 0 8px #309eff, 0 0 14px #2887ff;
+}
+
+[data-layout='portal'] .top-actions { gap: clamp(6px, .95vw, 22px); }
+[data-layout='portal'] .top-actions .btn,
+[data-layout='portal'] .user-chip {
+  background: transparent;
+  color: #fff;
+  border: 1px solid #e2f0ff70;
+  font-weight: 500;
+  box-shadow: none;
+  padding-inline: 1.15em;
+}
+[data-layout='portal'] .top-actions .btn:hover,
+[data-layout='portal'] .user-chip:hover { color: #bceaff; background: #d4e6ff17; }
+[data-layout='portal'] .theme-toggle,
+[data-layout='portal'] .topbar .menu-toggle,
+[data-layout='portal'] .topbar .top-actions .account-logout {
+  background: transparent;
+  border: 0;
+  color: #ecf6ff;
+}
+[data-layout='portal'] .theme-toggle:hover,
+[data-layout='portal'] .topbar .menu-toggle:hover { color: #bceaff; background: #d4e6ff17; }
+[data-layout='portal'] .mobile-nav { background: #07132bf7; border: 1px solid #97bfff25; }
+[data-layout='portal'] .mobile-nav .nav-link.active,
+[data-layout='portal'] .mobile-nav .nav-link:hover { background: #c0ddff13; }
+[data-layout='portal'] :is(a, button, input):focus-visible { outline: 2px solid #96eaff; outline-offset: 3px; }
+
+/* ---- 窄屏跟随首页边距 ---- */
+@media (max-width: 1040px) {
+  [data-layout='portal'] .topbar-inner,
+  [data-layout='portal'] .container { width: auto; margin-inline: var(--edge); }
+}
+@media (max-width: 620px) {
+  :root { --edge: max(20px, 5vw); }
+}

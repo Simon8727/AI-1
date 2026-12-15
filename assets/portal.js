@@ -76,75 +76,12 @@
     return '<div class="detail-hero"><span class="icon-box grad" style="width:58px;height:58px;border-radius:16px">' + I(fallbackIcon, 28) + '</span>';
   }
 
-  /* 五幕星际漫游短片保留为独立路由（#/voyage），首页与各业务页共用同一套版式与顶栏。 */
-  reg('/voyage', function () {
+  /* 首页：五幕全屏星际漫游（其余页面以首页为基准对齐） */
+  reg('/', function () {
     return A.voyagePage(CORE, businessMark);
   });
-
-  /* ==================== 首页（与业务页统一版式） ==================== */
-  reg('/', function () {
-    const s = st();
-    const gpuTop = (s.gpuProducts || []).filter(function (p) { return p.stock > 0; }).slice(0, 3);
-
-    const hero = '<div class="detail-hero">' +
-      '<span class="home-service-icon"><img src="assets/star-mark.svg" width="384" height="384" alt="" decoding="async"></span>' +
-      '<div class="grow"><span class="eyebrow">AICLOUD · SELF-SERVICE AI PLATFORM</span>' +
-      '<h1 class="h2">一个入口，连接 AI 能力</h1>' +
-      '<p class="muted">从自助 GPU 云算力、大模型接入，到智能体开发与企业应用部署，按需开通、即开即用。</p></div>' +
-      '<div class="row wrap" style="gap:10px">' +
-      '<a class="btn btn-primary" href="#/console/create">' + I('zap', 16) + '立即租用算力</a>' +
-      '<a class="btn btn-outline" href="#/voyage">' + I('spark', 16) + '进入星际漫游</a>' +
-      '</div></div>';
-
-    const cores = '<div class="mt32">' +
-      A.sectionHead('CORE BUSINESS', '三大核心业务', '按业务需求查看服务、价格与申请方式；AI算力可直接进入自助云算力控制台。') +
-      '<div class="grid g3">' + CORE.map(function (c) {
-        return '<a class="tile" href="' + c.href + '" style="display:block">' +
-          '<div class="row between"><span class="home-service-icon" style="width:54px"><img src="assets/' + c.mark + '" width="384" height="384" alt="" decoding="async"></span>' +
-          A.pill(c.category === 'c_02' ? '自助控制台' : '服务目录', 'blue') + '</div>' +
-          '<h4 class="h4">' + esc(c.name) + '</h4><p>' + esc(c.desc) + '</p>' +
-          '<div class="row wrap mt16" style="gap:6px">' + c.tags.map(function (t) { return '<span class="pill p-gray">' + esc(t) + '</span>'; }).join('') + '</div>' +
-          '<span class="tile-link">' + (c.category === 'c_02' ? '进入算力控制台' : '查看业务') + I('arrowRight', 14) + '</span></a>';
-      }).join('') + '</div></div>';
-
-    const caps = '<div class="mt32">' +
-      A.sectionHead('PLATFORM', '平台能力', '统一账户、统一计费、统一接入，算力与 AI 服务在一处开通。') +
-      '<div class="grid g4">' + [
-        ['zap', '四档灵活计费', '按量 / 包日 / 包周 / 包月随时切换，关机即停收 GPU 费用'],
-        ['terminal', 'Web 终端与 CLI', '浏览器内终端、JupyterLab、SSH，并支持 aiyc CLI 自动化调度'],
-        ['layers', '镜像中心', '官方 / 社区 / 私有镜像一键部署，支持导入自定义 Docker 镜像'],
-        ['database', '持久化存储', 'NVMe 数据盘关机保留，可挂载共享云盘 /mnt/shared']
-      ].map(function (x) {
-        return '<div class="mini-card"><span class="icon-box sm">' + I(x[0], 17) + '</span>' +
-          '<div class="h4 mt10" style="font-size:13.5px">' + x[1] + '</div><div class="small muted mt6">' + x[2] + '</div></div>';
-      }).join('') + '</div></div>';
-
-    const gpus = '<div class="mt32">' +
-      A.sectionHead('GPU', '热门算力规格', '按量计费起步价，实时余卡与最终价格以控制台为准。') +
-      '<div class="grid g3">' + gpuTop.map(function (p) {
-        return '<div class="mini-card">' +
-          '<div class="row between"><b style="font-size:14.5px">' + esc(p.name) + '</b>' + A.pill('空闲 ' + p.stock + ' 卡', 'green') + '</div>' +
-          '<div class="tiny muted mt6">' + esc(p.region) + '</div>' +
-          '<div class="spec-list mt16">' +
-          '<div><span>显存</span><b>' + esc(p.vram) + '</b></div>' +
-          '<div><span>CPU / 内存</span><b>' + esc(p.cpu) + ' / ' + esc(p.memory) + '</b></div>' +
-          '</div>' +
-          '<div class="price-line"><div class="price num">¥' + Number(p.price_hour).toFixed(2) + '<small> / 卡时</small></div>' +
-          '<a class="btn btn-soft btn-sm" href="#/console/create?gpu=' + encodeURIComponent(p.id) + '">去租用</a></div></div>';
-      }).join('') + '</div></div>';
-
-    const partners = '<div class="mt32">' +
-      A.sectionHead('PARTNERS', '合作伙伴与技术生态', '联合模型供应商、算力中心与技术服务伙伴，为企业提供从算力到应用的支持。') +
-      '<div class="partners">' + s.partners.map(function (p) {
-        return '<div class="partner-item">' + I(p.type === '算力' ? 'cpu' : p.type === '模型' ? 'cube' : 'layers', 20) + esc(p.name) + '</div>';
-      }).join('') + '</div>' +
-      '<div class="cta-band mt32"><div><h2 class="h2">准备好接入 AI 能力了吗？</h2><p>自助租用 GPU 算力可秒级开机，企业定制或大集群需求可提交商务咨询。</p></div>' +
-      '<button class="btn btn-lg" data-action="consult" data-type="综合咨询">提交合作需求' + I('arrowRight', 17) + '</button></div></div>';
-
-    return {
-      html: '<section class="section"><div class="container">' + hero + cores + caps + gpus + partners + '</div></section>',
-      title: '首页'
-    };
+  reg('/voyage', function () {
+    return A.voyagePage(CORE, businessMark);
   });
 
   /* ==================== AI大模型 ==================== */
