@@ -1,0 +1,38 @@
+《星际漫游》第一幕和第三幕地球纹理来源
+
+地表　day.jpg　21600 × 10800
+NASA Earth Observatory, Blue Marble: Next Generation with Topography, July 2004.
+Reto Stöckli / NASA, Terra MODIS.
+https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography/
+https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography/july/world.topo.200407.3x21600x10800.jpg
+
+城市灯光　night.jpg　13500 × 6750
+NASA Earth Observatory, Black Marble 2016, grayscale. Suomi NPP VIIRS.
+NASA Goddard Space Flight Center, Miguel Román and Joshua Stevens.
+https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/
+https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144897/BlackMarble_2016_3km_gray.jpg
+
+云层　cloud.tif　8192 × 4096
+NASA Goddard Space Flight Center, The Blue Marble (2002). Terra MODIS.
+Reto Stöckli, with enhancements by Robert Simmon.
+https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-global-imagery-at-1km-resolution/
+NASA 旧版原图地址
+https://eoimages.gsfc.nasa.gov/images/imagerecords/57000/57747/cloud_combined_8192.tif
+8K 文件镜像及其署名记录
+https://raw.githubusercontent.com/voltura/voltura-worlds/main/assets/orbit/earth-clouds-8192.tif
+https://github.com/voltura/voltura-worlds/blob/main/assets/orbit/ATTRIBUTION.md
+
+核对云层使用的 NASA 低分辨率原图　cloudSmall.tif　2048 × 1024
+https://assets.science.nasa.gov/content/dam/science/esd/eo/content-feature/bluemarble/images/cloud_combined_2048.tif
+
+
+第五幕《大模型与智能体》素材记录
+
+人物为抽象点云数字人，只使用了 MakeHuman 通用 hm08 人体网格中的头和颈部。建模处理由 parse.py、mesh.py 完成，网格二次曲面细分，重算顶点法线并生成面部顶点星尘、神经网格和发光眼球。没有使用真人肖像或照片。
+MakeHuman hm08
+https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj
+https://github.com/makehumancommunity/makehuman/blob/master/LICENSE.md
+https://www.makehumancommunity.org/about/license.html
+授权为 CC0 1.0 Universal。原文件标记为 Data Collection AB、Joel Palmius、Jonas Hauquier 于 2020 年 9 月以 CC0 公开。
+
+星空背景与后期泛光基于先前为《星际跃迁》编写的本地程序，面部神经脉冲、发光粒子、流动丝束、镜头和合成由本次的 render.py 和 GLSL 代码生成。导出版本为横屏 1600 × 900、竖屏 720 × 1280，各 6 秒、30 帧、无声、H.264。

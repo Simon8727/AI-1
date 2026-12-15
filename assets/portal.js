@@ -51,11 +51,11 @@
   }
 
   const CORE = [
-    { category: 'c_02', name: 'AI算力', href: '#/gpu', mark: 'star-compute.webp', tone: 'compute',
-      desc: '自助 GPU 云算力控制台：按量计费 / 包日 / 包周 / 包月，预装主流 AI 镜像，秒级开机启停。', tags: ['按量 / 包日 / 包周 / 包月', '镜像一键部署', '自助启停与终端'] },
-    { category: 'c_01', name: 'AI大模型', href: '#/models', mark: 'star-model.webp', tone: 'model',
+    { category: 'c_02', name: 'AI算力', href: '#/gpu', mark: 'orbit-compute.svg', tone: 'compute',
+      desc: '为训练、推理和渲染任务挑选 GPU，查看库存与租赁价格。', tags: ['按小时 / 月 / 年', '在线申请', '订单跟踪'] },
+    { category: 'c_01', name: 'AI大模型', href: '#/models', mark: 'orbit-model.svg', tone: 'model',
       desc: '比较不同模型的能力和使用成本，选择适合业务的 API。', tags: ['模型目录', '能力对比', 'API 接入'] },
-    { category: 'c_03', name: 'AI智能体开发', href: '#/agents', mark: 'star-agent.webp', tone: 'agent',
+    { category: 'c_03', name: 'AI智能体开发', href: '#/agents', mark: 'orbit-agent.svg', tone: 'agent',
       desc: '结合企业知识库与业务流程定制智能体，部署 AI 企业应用。', tags: ['智能体定制', 'AI企业应用', '项目交付'] }
   ];
   const ENTERPRISE_APPLICATIONS = {
@@ -76,58 +76,9 @@
     return '<div class="detail-hero"><span class="icon-box grad" style="width:58px;height:58px;border-radius:16px">' + I(fallbackIcon, 28) + '</span>';
   }
 
-  /* 首页主按钮：平滑滚动到三大核心入口区（不引入非页面 hash） */
-  act('scroll-cores', function () {
-    const el = document.getElementById('cores');
-    if (!el) return;
-    el.querySelector('h2').focus({ preventScroll: true });
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollIntoView({ behavior: reduced ? 'instant' : 'smooth', block: 'start' });
-  });
-
-  /* ==================== 首页 ==================== */
+  /* 五幕全屏视频首页和业务详情共用同一份业务配置。 */
   reg('/', function () {
-    const s = st();
-
-    const coreNav = '<section class="home-section home-services" id="cores" aria-labelledby="home-services-title"><div class="container">' +
-      '<div class="section-head"><h2 class="h2" id="home-services-title" tabindex="-1">三大核心业务</h2>' +
-      '<p class="muted">按业务需求查看服务、价格与申请方式；点击「AI算力」直达自助云算力控制台</p></div>' +
-      '<div class="home-service-grid">' + CORE.map(function (c) {
-        return '<a class="home-service-card home-tone-' + c.tone + '" href="' + c.href + '">' +
-          businessMark(c) +
-          '<h3>' + esc(c.name) + '</h3>' +
-          '<p>' + esc(c.desc) + '</p>' +
-          '<ul class="home-service-tags">' + c.tags.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' +
-          '<span class="home-service-link">' + (c.category === 'c_02' ? '进入算力控制台' : '查看业务') + I('arrowUpRight', 16) + '</span></a>';
-      }).join('') + '</div>' +
-      '</div></section>';
-
-    const html =
-      '<canvas id="fx" aria-hidden="true"></canvas>' +
-      '<section class="home-hero" id="hero" aria-label="智算云创 AICloud">' +
-      '<div class="home-hero-art" aria-hidden="true"><img id="plate" src="assets/star-sky.webp" width="1672" height="941" alt="" draggable="false" fetchpriority="high">' +
-      '<canvas id="sky" hidden></canvas></div><div class="star-pad" aria-hidden="true"></div>' +
-      '<canvas id="playhand" aria-hidden="true" hidden></canvas>' +
-      '<div class="container home-hero-inner"><div class="home-hero-copy">' +
-      '<h1 aria-label="智算云创AICloud"><span>智算云创</span><span>AICloud</span></h1><p class="home-hero-tagline">一个入口，连接 AI 能力</p>' +
-      '<p class="home-hero-description">从自助 GPU 云算力、大模型接入，到智能体开发与企业应用部署。</p>' +
-      '<div class="home-hero-actions"><button class="btn btn-primary btn-lg" data-action="scroll-cores">探索三大核心业务' + I('arrowRight', 19) + '</button>' +
-      '<a class="btn btn-outline btn-lg" href="#/gpu">' + I('cpu', 18) + '进入 AI算力控制台</a></div>' +
-      '</div></div>' +
-      '<div class="container star-controls" hidden><div class="star-hint">' + I('mouse', 20) + '移动划出星轨<i></i>' + I('spark', 20) + '点击点亮星芒</div>' +
-      '<div class="star-buttons"><button id="demo" type="button" aria-pressed="false">' + I('play', 16) + '<span>星空演示</span></button>' +
-      '<button id="pause" class="hero-motion-toggle" type="button" aria-label="暂停星空动画" title="暂停星空动画">' +
-      I('pause', 18) + '</button></div></div></section>' +
-      coreNav +
-      '<section class="home-section home-partners"><div class="container">' + A.sectionHead('', '合作伙伴与技术生态',
-        '联合模型供应商、算力中心与技术服务伙伴，为企业提供从算力到应用的支持。') +
-        '<div class="partners">' + s.partners.map(function (p) {
-          return '<div class="partner-item">' + I(p.type === '算力' ? 'cpu' : p.type === '模型' ? 'cube' : 'layers', 20) + esc(p.name) + '</div>';
-        }).join('') + '</div>' +
-        '<div class="cta-band mt32"><div><h2 class="h2">准备好接入 AI 能力了吗？</h2><p>自助租用 GPU 算力可秒级开机，企业定制或大集群需求可提交商务咨询。</p></div>' +
-        '<button class="btn btn-lg" data-action="consult" data-type="综合咨询">提交合作需求' + I('arrowRight', 17) + '</button></div>' +
-        '</div></section>';
-    return { html: html, title: '首页', mount: A.mountStarfield };
+    return A.voyagePage(CORE, businessMark);
   });
 
   /* ==================== AI大模型 ==================== */

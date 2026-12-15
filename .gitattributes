@@ -1,0 +1,2 @@
+# Preserve the exact single-file download and avoid large inline media diffs.
+/AICloud.html -text -diff

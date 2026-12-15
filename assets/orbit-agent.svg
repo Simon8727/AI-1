@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <title>AI 智能体开发 · 星际探测器</title>
+  <defs>
+    <linearGradient id="shell" x1=".16" y1=".1" x2=".77" y2=".97">
+      <stop stop-color="#fff"/><stop offset=".26" stop-color="#b7f8ff"/><stop offset=".49" stop-color="#68bfff"/>
+      <stop offset=".67" stop-color="#4b72f1"/><stop offset=".9" stop-color="#2f319e"/><stop offset="1" stop-color="#9e83fa"/>
+    </linearGradient>
+    <linearGradient id="chrome" x1=".08" y1=".24" x2=".84" y2=".7">
+      <stop stop-color="#81c9ff"/><stop offset=".2" stop-color="#fff"/><stop offset=".5" stop-color="#c0faff"/><stop offset=".73" stop-color="#50c6ff"/><stop offset="1" stop-color="#b8b4ff"/>
+    </linearGradient>
+    <linearGradient id="arc" x1=".065" y1=".97" x2=".94" y2="0">
+      <stop stop-color="#916bff"/><stop offset=".26" stop-color="#7188ff"/><stop offset=".57" stop-color="#8eeeff"/><stop offset=".8" stop-color="#ffffff"/><stop offset="1" stop-color="#53c5ff"/>
+    </linearGradient>
+    <radialGradient id="face" cx=".54" cy=".77" r=".86">
+      <stop stop-color="#125be0"/><stop offset=".38" stop-color="#132f98"/><stop offset=".81" stop-color="#08164b"/><stop offset="1" stop-color="#386ad4"/>
+    </radialGradient>
+    <radialGradient id="iris">
+      <stop stop-color="#b4ffff"/><stop offset=".21" stop-color="#16efff"/><stop offset="1" stop-color="#007eff" stop-opacity="0"/>
+    </radialGradient>
+    <path id="spark" d="M0-15C2-3 3-2 15 0 3 2 2 3 0 15-2 3-3 2-15 0-3-2-2-3 0-15Z"/>
+    <g id="light">
+      <ellipse rx="11" ry="17" fill="url(#iris)"/>
+      <rect x="-4.5" y="-9.5" width="9" height="19" rx="4.5" fill="#67fbff"/>
+      <rect x="-3" y="-7.6" width="6" height="13.4" rx="3" fill="white"/>
+    </g>
+  </defs>
+  <path d="M11 98C4 83 56 41 100 37 126 34 124 48 113 61" stroke="#58b6ff" stroke-width="3"/>
+  <g transform="rotate(-13 64 65)">
+    <path d="M50 88 29 112 55 105Q62 121 76 103L100 112 81 87Z" fill="url(#shell)" stroke="url(#chrome)" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M50 88 29 112 56 98M83 91 100 112 77 101" fill="#76dfff" opacity=".66"/>
+    <path d="M64 37V17" stroke="url(#arc)" stroke-width="5" stroke-linecap="round"/>
+    <use href="#spark" transform="translate(64 16) scale(1.1)" fill="#66e9ff"/>
+    <use href="#spark" transform="translate(64 16) scale(.83)" fill="white"/>
+    <path d="M18 60Q8 82 26 86H99Q116 83 109 59Z" fill="#6989ff" stroke="#cafaff" stroke-width="2.4"/>
+    <path d="M18 65C18 39 35 27 61 27 89 27 106 43 106 66 106 86 91 99 65 99 35 99 18 89 18 65Z" fill="url(#shell)" stroke="url(#chrome)" stroke-width="3.2"/>
+    <path d="M27 47C43 26 77 24 96 45 74 36 48 47 27 47Z" fill="white" opacity=".67"/>
+    <path d="M34 64C34 47 47 43 70 43S103 49 103 65 89 88 68 88 34 82 34 64Z" fill="url(#face)" stroke="url(#chrome)" stroke-width="3.5"/>
+    <path d="M39 60Q43 43 82 47 63 50 43 69Z" fill="#88c7ff" opacity=".23"/>
+    <use href="#light" transform="translate(56 64)"/>
+    <use href="#light" transform="translate(82 64)"/>
+    <g fill="#90eaff"><circle cx="93" cy="59" r="1.45"/><circle cx="45" cy="70" r="1.4"/></g>
+  </g>
+  <path d="M20 78C-5 109 46 101 87 78 105 68 120 52 120 42 128 59 100 83 65 97 29 112-12 109 20 78Z" fill="url(#arc)" stroke="url(#arc)" stroke-width="1.2"/>
+  <use href="#spark" transform="translate(39 100) scale(.9)" fill="#ddfaff"/>
+  <use href="#spark" transform="translate(94 18) scale(.55)" fill="#91f1ff"/>
+</svg>
