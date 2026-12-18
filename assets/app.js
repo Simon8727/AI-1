@@ -886,7 +886,9 @@
     else window.scrollTo({ top: 0, behavior: 'instant' });
     const selected = app.querySelector('.sidebar .side-link.active');
     if (selected) selected.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'center' });
-    document.title = (out.title ? out.title + ' · ' : '') + (layout === 'admin' || layout === 'hub' ? '智算云创AICloud · 平台管理后台 (ADMIN)' : '智算云创AICloud · 自助 GPU 云算力控制台');
+    document.title = app.classList.contains('is-home')
+      ? '智算云创AICloud · AI聚合云创平台'
+      : (out.title ? out.title + ' · ' : '') + (layout === 'admin' || layout === 'hub' ? '智算云创AICloud · 平台管理后台 (ADMIN)' : '智算云创AICloud · 自助 GPU 云算力控制台');
   }
   function go(hash) {
     Store.state.ui.mobileNav = false;
