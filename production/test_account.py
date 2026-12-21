@@ -52,17 +52,18 @@ class Accounts(unittest.TestCase):
         return body, raw.partition(";")[0]
 
     def test_account_lifecycle(self):
-        creds = {"username": "Test_1", "password": "sample-test-1", "channel": "fake"}
+        creds = {"email": " Test.1+gpu@Example.com ", "password": "sample-test-1", "channel": "fake"}
         self.assertEqual(self.request("health")[0], {"ok": True})
         body, first = self.request("register", creds)
         self.assertEqual(set(body["user"]), {"id", "username", "createdAt", "channel"})
         self.assertEqual(body["user"]["channel"], "zjyccloud")
         account.initialize()
         self.assertEqual(self.request("me", cookie=first)[0], body)
-        self.request("register", {**creds, "username": "test_1"}, status=409)
+        self.assertEqual(body["user"]["username"], "test.1+gpu@example.com")
+        self.request("register", {**creds, "email": "test.1+gpu@example.com"}, status=409)
         self.request("login", {**creds, "password": "incorrect-password"}, status=401)
-        _, second = self.request("login", creds)
-        other, separate = self.request("register", {**creds, "username": "Test_2"})
+        _, second = self.request("login", {"username": "TEST.1+gpu@example.com", "password": creds["password"]})
+        other, separate = self.request("register", {**creds, "email": "test2@example.com"})
         self.assertNotEqual(body["user"]["id"], other["user"]["id"])
         change = {"oldPassword": creds["password"], "newPassword": "next-test-password"}
         self.request("password", {**change, "oldPassword": "wrong-password"}, first, 403)
@@ -80,10 +81,24 @@ class Accounts(unittest.TestCase):
             db.execute("UPDATE sessions SET expires=0")
         self.assertIsNone(self.request("me", cookie=separate)[0]["user"])
 
+    def test_legacy_login_only(self):
+        creds = {"username": "Test_1", "password": "sample-test-1"}
+        self.request("register", creds, status=400)
+        salt = bytes(16)
+        with closing(sqlite3.connect(account.DATABASE)) as db, db:
+            db.execute("INSERT INTO users VALUES (?,?,?,?,?,?)",
+                       ("old", "Test_1", salt, account.derive(creds["password"], salt), "zjyccloud", "2026"))
+        self.assertEqual(self.request("login", creds)[0]["user"]["id"], "old")
+
+    def test_email_format(self):
+        for email in (None, "demo", "a@b", "a..b@example.com", "a@-bad.com", "x@y@z.com",
+                      "a"*65+"@example.com", "a@"+"abc."*63+"com", "a@b..com"):
+            self.request("register", {"email": email, "password": "sample-test-1"}, status=400)
+
     def test_rejections(self):
         self.request("register", {}, status=403, origin="https://example.test")
         self.request("login", status=405)
-        self.request("register", {"username": "demo", "password": "short"}, status=400)
+        self.request("register", {"email": "demo@example.com", "password": "short"}, status=400)
         self.request("register", {"username": "<html>", "password": "sample-test-1"}, status=400)
         self.request("register", {"username": "aaa", "password": "X"*5000}, status=413)
         self.request("health", {}, status=405)

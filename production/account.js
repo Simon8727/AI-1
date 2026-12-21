@@ -40,12 +40,13 @@
 
   function authForm(mode, next) {
     const signup = mode === 'register', change = mode === 'password';
-    const title = signup ? '创建账号' : change ? '修改密码' : '登录智算云创';
+    const title = signup ? '邮箱注册' : change ? '修改密码' : '登录智算云创';
     return `<form class="ua-form" method="post">
       <h2>${title}</h2>
-      <p>${change?'保存后，其他设备需要重新登录。':'使用智算云创账号管理你的算力工作台。'}</p>
+      <p>${change?'保存后，其他设备需要重新登录。':signup?'邮箱将作为登录账号，请确认填写无误。':'使用智算云创账号管理你的算力工作台。'}</p>
       ${change ? '<label>当前密码<input type="password" name="oldPassword" autocomplete="current-password" required></label>' :
-        `<label>用户名<input name="username" placeholder="4–32 位字母、数字或下划线" pattern="[A-Za-z0-9_]{4,32}" title="4–32 位英文字母、数字或下划线" maxlength="32" autocomplete="username" autocapitalize="none" required></label>`}
+        signup ? '<label>邮箱地址<input type="email" name="email" placeholder="请输入常用邮箱" maxlength="254" autocomplete="username" autocapitalize="none" required></label>' :
+        '<label>邮箱或用户名<input name="username" placeholder="请输入邮箱或原用户名" maxlength="254" autocomplete="username" autocapitalize="none" required></label>'}
       <label>${change?'新密码':'密码'}<input type="password" name="password" autocomplete="${signup||change?'new-password':'current-password'}" placeholder="${signup||change?'10–128 位，请勿复用其他网站密码':'请输入密码'}" minlength="10" maxlength="128" required></label>
       ${signup||change?'<label>确认密码<input name="repeat" type="password" autocomplete="new-password" required></label>':''}
       ${alertBox}

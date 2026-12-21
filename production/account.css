@@ -32,6 +32,7 @@
 .ua-stats a:nth-child(2) svg {color:#008575; background:#e1f7f4}
 .ua-stats a:last-child svg {color:#8058da; background:#f1ecff}
 .ua-bar {padding:17px 22px; border-bottom:1px solid #e8edf5}
+.ua-bar h2 {overflow-wrap:anywhere}
 .ua-empty,.ua-wait {padding:48px 12px; text-align:center}
 .ua-empty p {margin:6px 0 22px}
 .ua-empty img {margin:0 auto 16px}

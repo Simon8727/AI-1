@@ -19,11 +19,26 @@ ORIGIN = "https://zjyccloud.com"
 COOKIE = "__Host-zjyc_session"
 LIFETIME = 7 * 86400
 PREFIX = "/account-api/"
-USERNAME = re.compile(r"[A-Za-z0-9_]{4,32}")
+LEGACY_USERNAME = re.compile(r"[A-Za-z0-9_]{4,32}")
+MAILBOX = re.compile(r"[a-z0-9_%+-]+(?:\.[a-z0-9_%+-]+)*")
+DOMAIN_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 KDF_SLOTS = threading.BoundedSemaphore(2)
 THROTTLE_LOCK = threading.Lock()
 attempts = {}
+
+
+def login_name(data, action):
+    value = data.get("email", data.get("username"))
+    name = value.strip() if isinstance(value, str) else ""
+    if action == "login" and LEGACY_USERNAME.fullmatch(name):
+        return name
+    local, _, domain = name.lower().partition("@")
+    if (not name.isascii() or len(name) > 254 or len(local) > 64
+            or not MAILBOX.fullmatch(local) or "." not in domain
+            or not all(DOMAIN_LABEL.fullmatch(part) for part in domain.split("."))):
+        raise Failure(400, "请输入有效的邮箱地址")
+    return name.lower()
 
 
 def initialize():
@@ -128,9 +143,7 @@ def authenticate(db, action, data, sid):
             raise Failure(401, "登录已失效，请重新登录")
         db.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
     else:
-        name = data.get("username")
-        if not isinstance(name, str) or not USERNAME.fullmatch(name):
-            raise Failure(400, "用户名须为 4 至 32 位英文字母、数字或下划线")
+        name = login_name(data, action)
         password = password_field(data, "password")
         if action == "register":
             salt = secrets.token_bytes(16)
@@ -139,14 +152,14 @@ def authenticate(db, action, data, sid):
                                   VALUES (?,?,?,?,'zjyccloud',?) ON CONFLICT(username) DO NOTHING""",
                                (secrets.token_hex(16), name, salt, derive(password, salt), created))
             if not added.rowcount:
-                raise Failure(409, "该用户名已被注册")
+                raise Failure(409, "该邮箱已注册，请直接登录")
             user = db.execute("SELECT * FROM users WHERE username=?", (name,)).fetchone()
         elif action == "login":
             throttle(("login", name.lower()), 15)
             user = db.execute("SELECT * FROM users WHERE username=?", (name,)).fetchone()
             test = derive(password, user["salt"] if user else bytes(16))
             if not user or not hmac.compare_digest(test, user["verifier"]):
-                raise Failure(401, "用户名或密码错误")
+                raise Failure(401, "账号或密码错误")
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM users WHERE id=? AND verifier=?",
                               (user["id"], user["verifier"])).fetchone():
