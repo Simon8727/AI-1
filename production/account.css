@@ -1,0 +1,80 @@
+.ua {color:#19283f; background:#f4f7fb; font-size:14px; min-height:calc(100dvh - 122px); padding:clamp(18px,2.4vw,38px); line-height:1.6}
+.ua :is(h1,h2,h3,strong,label,b,button,select,input,aside a) {color:inherit; font-family:inherit; letter-spacing:normal}
+.ua h1,.ua h2,.ua h3,.ua p {margin:0}
+.ua h1 {font-size:24px}
+.ua h2 {font-size:18px}
+.ua h3 {font-size:16px}
+.ua p,.ua small {color:#617088}
+.ua small {display:block; font-size:12px; margin-top:4px}
+.ua a,.ua button {color:#235fd5; cursor:pointer; font-size:14px}
+.ua .ua-btn {display:inline-flex; align-items:center; justify-content:center; border:1px solid #cbdaf4; color:#205dca; background:#fff; border-radius:7px; padding:8px 15px; font-weight:550; text-decoration:none}
+.ua .ua-btn:hover {background:#eef4ff}
+.ua .ua-primary {color:white; background:#2466e5; border-color:#2466e5}
+.ua .ua-primary:hover {background:#164fbb}
+.ua button:disabled {opacity:.52; cursor:not-allowed}
+.ua-auth,.ua-shell {max-width:1400px; margin:auto; display:grid; gap:24px; grid-template-columns:204px minmax(0,1fr)}
+.ua aside,.ua section,.ua-stats,.ua-auth {background:white; border-radius:13px; border:1px solid #e3e9f2; overflow:hidden; box-shadow:0 4px 20px #1f407205}
+.ua aside {padding:14px; align-self:start}
+.ua aside :is(a,button,strong) {display:flex; align-items:center; gap:10px; padding:12px; color:#40526e; border-radius:7px; width:100%}
+.ua aside strong {margin-bottom:14px; overflow-wrap:anywhere; color:#172a46}
+.ua aside svg {flex:none}
+.ua aside a:hover,.ua aside button:hover,.ua aside a[aria-current] {background:#edf4ff; color:#205fd0}
+.ua aside button {margin-top:24px}
+.ua-heading,.ua-bar,.ua-ops,.ua-stats a {display:flex; align-items:center; gap:12px}
+.ua-heading,.ua-bar {justify-content:space-between; flex-wrap:wrap}
+.ua-heading {margin-bottom:18px}
+.ua-tip {background:#e6f0ff; color:#2554a2; border-radius:8px; padding:12px 18px; margin-bottom:18px; font-size:13px}
+.ua-stats {display:grid; grid-template-columns:repeat(3,1fr); padding:22px 0; margin-bottom:18px}
+.ua-stats a {padding:0 8%; color:#65738a}
+.ua-stats strong {display:block; font-size:26px; color:#19283f}
+.ua-stats a+a {border-left:1px solid #e7ecf3}
+.ua-stats svg {color:#2563df; background:#eaf2ff; padding:10px; width:40px; height:40px; border-radius:10px}
+.ua-stats a:nth-child(2) svg {color:#008575; background:#e1f7f4}
+.ua-stats a:last-child svg {color:#8058da; background:#f1ecff}
+.ua-bar {padding:17px 22px; border-bottom:1px solid #e8edf5}
+.ua-empty,.ua-wait {padding:48px 12px; text-align:center}
+.ua-empty p {margin:6px 0 22px}
+.ua-empty img {margin:0 auto 16px}
+.ua-row {display:grid; grid-template-columns:1.4fr 1.1fr .85fr 108px; align-items:center; padding:18px 22px; gap:14px; overflow-wrap:anywhere}
+.ua-row+.ua-row {border-top:1px solid #e8edf5}
+.ua-row:hover {background:#f9fbff}
+.ua-row span {color:#64738c; font-size:13px}
+.ua-row .ua-on {color:#07836c}
+.ua-ops {gap:9px; justify-content:flex-end}
+.ua-auth {max-width:910px; grid-template-columns:1fr 1fr; margin:5vh auto; gap:0}
+.ua-art {background:radial-gradient(ellipse at 50% 25%,#244a94,#071c43 80%); padding:50px 36px; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center}
+.ua-art h1 {color:#fff; font-size:30px; margin:22px 0 8px}
+.ua-art p {color:#c5dafa}
+.ua-form {max-width:550px; padding:30px; width:100%}
+.ua-auth .ua-form {padding:clamp(28px,3.6vw,54px)}
+.ua-form h2 {font-size:23px}
+.ua-form p {margin:6px 0 14px}
+.ua-form label {display:block; margin-top:18px; font-size:14px; font-weight:550}
+.ua :is(input,select) {background:white; color:#20304b; border:1px solid #cfdaea; border-radius:7px; padding:8px 10px; font-size:14px; font-weight:400}
+.ua-form :is(input,select) {display:block; width:100%; margin-top:7px; min-height:43px}
+.ua :is(input,select):focus {outline:3px solid #e4eeff; border-color:#2971ed}
+.ua-form button {margin-top:22px; width:100%; min-height:44px}
+.ua-switch {text-align:center; margin-top:18px}
+.ua-notice:not(:empty) {margin:14px 0 8px; padding:9px 12px; background:#fff5e6; color:#924911; border-radius:7px}
+@media(max-width:1000px){
+  .ua-shell {display:block}
+  .ua aside {display:flex; flex-wrap:wrap; margin-bottom:18px; padding:6px}
+  .ua aside :is(a,button,strong) {width:auto; margin:0; padding:8px; gap:5px}
+  .ua aside strong {margin-right:auto}
+}
+@media(max-width:740px){
+  .ua {padding:14px}
+  .ua-auth {display:block; margin:10px auto}
+  .ua-art {padding:18px}
+  .ua-art img,.ua aside svg,.ua-stats svg {display:none}
+  .ua-art h1 {font-size:20px; margin:0 0 6px}
+  .ua h1 {font-size:20px}
+  .ua aside strong {width:100%; overflow-wrap:anywhere}
+  .ua aside :is(a,button) {font-size:13px}
+  .ua .ua-btn {padding:7px 10px}
+  .ua-form,.ua-auth .ua-form {padding:20px}
+  .ua-row {grid-template-columns:1fr 1fr; gap:12px; padding:16px}
+  .ua-bar {padding:14px}
+  .ua-stats a {justify-content:center; text-align:center; font-size:12px}
+  .ua-ops select {max-width:42vw}
+}

@@ -1,0 +1,40 @@
+
+body{background:#03091a;color:#eaf5ff}
+#app:not(.is-home){min-height:calc(100dvh - 45px);display:flex;flex-direction:column}
+#app:not(.is-home)>main{flex:1}
+.filing{display:block;text-align:left;font-size:12px;line-height:20px;color:#bdd1ea;margin:0 0 0 max(18px,env(safe-area-inset-left));padding:6px 0 14px;width:max-content}
+.filing:hover,.pub-back:hover{color:white;text-decoration:underline}
+#app.is-home{--base:max(4.8dvh,calc(29px + env(safe-area-inset-bottom)))}
+.is-home+.filing{position:fixed;bottom:env(safe-area-inset-bottom);padding:3px 0 5px;left:max(18px,env(safe-area-inset-left));margin:0;color:#e1edfa;z-index:11;text-shadow:0 1px 4px #001336}
+.is-home.cinema+.filing{display:none}
+.pub-detail{padding-block:clamp(24px,5vw,76px)}
+.pub-detail .detail-hero{padding:clamp(25px,4vw,70px);margin-bottom:26px;gap:clamp(16px,3vw,52px)}
+.pub-back,.pub-card small{font-size:14px;color:#9bd5ff;letter-spacing:.08em}
+.pub-detail .detail-hero h1{font-size:clamp(26px,3vw,50px);margin:12px 0;color:#fff;line-height:1.28}
+.pub-detail .detail-hero p,.pub-card p{font-size:clamp(15px,1.06vw,19px);max-width:46em;line-height:1.85;color:#c7dcf3;margin:0}
+.pub-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:20px}
+.pub-card{display:block;border:1px solid #a5d8ff30;border-radius:18px;background:linear-gradient(135deg,#102843,#08172f);padding:clamp(23px,2.4vw,44px)}
+a.pub-card:hover{border-color:#91ccfa;box-shadow:0 4px 24px #60adff20}
+.pub-card h2{font-size:clamp(19px,1.35vw,24px);color:white;margin:14px 0 9px}
+.pub-end{font-size:13px;color:#bfd5ed;margin-top:auto;text-align:center;padding:22px 10px 0}
+#toast-root{display:none;position:fixed;top:14%;left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;pointer-events:none;border-radius:12px;background:#08172fed;color:white;padding:10px 20px;z-index:1000}
+#toast-root.visible{display:block}
+@media(max-width:670px){.pub-detail .detail-hero{flex-direction:column;align-items:flex-start}.pub-grid{gap:14px}.pub-detail .detail-hero .home-service-icon{width:70px;height:70px}}
+#app .account-links {display:flex;gap:15px;align-items:center;white-space:nowrap;font-size:14px;color:#f5faff}
+#app .account-links a {display:inline-flex;align-items:center;min-height:36px;color:inherit}
+#app .account-links .join {padding:0 17px;border-radius:7px;background:#2966ef;color:white}
+#app .account-links .join:hover {background:#427fff}
+@media(max-width:1180px){
+ #app[data-layout=portal] .topbar .nav {display:none}
+ #app[data-layout=portal] .topbar .menu-toggle {display:inline-flex;align-items:center;justify-content:center}
+ #app[data-layout=portal] .topbar .top-actions {display:flex;margin-left:auto;align-items:center}
+ #app[data-layout=portal] .mobile-nav.open {display:grid}
+}
+@media(max-width:600px){
+ #app[data-layout=portal] .topbar .theme-toggle,#app[data-layout=portal] .topbar .brand-sub {display:none!important}
+ #app[data-layout=portal] .topbar .brand {font-size:15px;gap:3px}
+ #app[data-layout=portal] .topbar-inner {margin-inline:12px;gap:5px}
+ #app .account-links {gap:9px;font-size:13px}
+ #app .account-links .join {padding:0 10px;min-height:32px}
+}
+@media(max-width:365px){#app .brand-name b{display:none}}
