@@ -60,7 +60,7 @@ function detail(b){
 }
 const accountPages = {
  '/login':'登录', '/register':'注册', '/reset':'找回密码', '/console':'用户控制台', '/console/create':'算力市场',
- '/console/instances':'我的实例', '/console/security':'账户安全'
+ '/console/instances':'我的实例', '/console/security':'账号安全', '/console/profile':'个人资料'
 };
 function render(){
  if(unmount)unmount();
@@ -69,6 +69,17 @@ function render(){
  const page=account ? {name:accountPages[path]} : [...menu,enterprise].find(p=>p.href===location.hash)||home;
  const isHome=page===home;
  const view=account?{html:''}:isHome?A.voyagePage(CORE,businessMark):{html:detail(page)};
+ if(account && path.startsWith('/console')){
+   unmount=null;
+   app.dataset.layout='workspace';
+   app.classList.remove('is-home');
+   app.innerHTML='<main></main>';
+   const root=app.querySelector('main');
+   document.title=page.name+' · 智算云创AICloud';
+   window.scrollTo(0,0);
+   AccountUI.mount(root,path).catch(()=>{root.textContent='控制台暂时不可用，请刷新重试。'});
+   return;
+ }
  app.dataset.layout='portal';app.classList.toggle('is-home',isHome);
  app.innerHTML=header(page)+'<main>'+view.html+'</main>';
  const tools=app.querySelector('.account-links');

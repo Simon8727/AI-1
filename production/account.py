@@ -34,6 +34,10 @@ CODE_LOCK = threading.Lock()
 CODE_KEY = secrets.token_bytes(32)
 codes = {}
 PURPOSES = {"register": "注册账号", "reset": "重置密码", "verify": "验证已有账号邮箱"}
+WORKSPACE_ACTIONS = {"workspace", "profile", "create", "power", "release", "import"}
+# Stable indices match the original browser simulation's GPU and image catalogues.
+CAPACITY = (6, 4, 8, 4, 5, 2)
+INSTANCE_LIMIT = 100
 
 
 def login_name(data, action):
@@ -51,7 +55,14 @@ def login_name(data, action):
 
 def initialize():
     with closing(sqlite3.connect(DATABASE)) as db:
+        if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone()
+                and not db.execute("SELECT 1 FROM sqlite_master WHERE name='rental_profiles'").fetchone()):
+            with closing(sqlite3.connect(DATABASE + ".before-workspace")) as backup:
+                db.backup(backup)
+                if backup.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+                    raise RuntimeError("Database backup check failed")
         db.executescript("""
+            BEGIN IMMEDIATE;
             CREATE TABLE IF NOT EXISTS users (
                 id TEXT PRIMARY KEY,
                 username TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -69,6 +80,24 @@ def initialize():
                 user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
                 address TEXT NOT NULL COLLATE NOCASE
             );
+            CREATE TABLE IF NOT EXISTS rental_profiles (
+                user_id TEXT PRIMARY KEY REFERENCES users(id),
+                nickname TEXT NOT NULL DEFAULT '',
+                upstream_user_id TEXT UNIQUE,
+                pending TEXT NOT NULL DEFAULT '[]',
+                imported INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS simulated_instances (
+                id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+                request_id TEXT NOT NULL, channel TEXT NOT NULL, upstream_instance_id TEXT UNIQUE,
+                name TEXT NOT NULL, node INTEGER NOT NULL, image INTEGER NOT NULL,
+                disk INTEGER NOT NULL, gpu_count INTEGER NOT NULL,
+                running INTEGER NOT NULL, created_at TEXT NOT NULL, released_at TEXT,
+                UNIQUE(user_id, request_id)
+            );
+            CREATE INDEX IF NOT EXISTS active_gpus ON simulated_instances(node, gpu_count)
+                WHERE running=1 AND released_at IS NULL;
+            COMMIT;
         """)
 
 
@@ -311,6 +340,151 @@ def authenticate(db, action, data, sid):
     return user, token
 
 
+def available_cards(db):
+    available = list(CAPACITY)
+    for node, used in db.execute("""SELECT node,SUM(gpu_count) FROM simulated_instances
+                                   WHERE running=1 AND released_at IS NULL GROUP BY node"""):
+        available[node] -= used
+    return available
+
+
+def checked_name(value, limit):
+    if not isinstance(value, str) or not 1 <= len(value.strip()) <= limit:
+        raise Failure(400, f"名称长度须为 1 至 {limit} 个字符")
+    name = value.strip()
+    name.encode()
+    if any(ord(c) < 32 for c in name):
+        raise Failure(400, "名称含有无效字符")
+    return name
+
+
+def spec(data):
+    if not isinstance(data, dict):
+        raise Failure(400, "实例格式错误")
+    fields = {"node": range(len(CAPACITY)), "image": range(4),
+              "disk": (50, 100, 200, 500), "count": (1, 2, 4, 8)}
+    for key, options in fields.items():
+        if type(data.get(key)) is not int or data[key] not in options:
+            raise Failure(400, "请选择有效的实例配置")
+    return {**{k: data[k] for k in fields}, "name": checked_name(data.get("name"), 48)}
+
+
+def add_instance(db, user, item, request_id, available, migrating=False):
+    node, count = item["node"], item["count"]
+    running = item.get("on", True)
+    if running and available[node] < count:
+        if not migrating:
+            raise Failure(409, "该节点空闲卡数不足，请刷新库存后重新选择")
+        running = False
+    if running:
+        available[node] -= count
+    db.execute("""INSERT INTO simulated_instances
+        (id,user_id,request_id,channel,name,node,image,disk,gpu_count,running,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+        (secrets.token_hex(16), user["id"], request_id, user["channel"], item["name"], node,
+         item["image"], item["disk"], count, running, datetime.now(timezone.utc).isoformat()))
+
+
+def migrate_instances(db, user, data, available, active):
+    uid = user["id"]
+    profile = db.execute("SELECT * FROM rental_profiles WHERE user_id=?", (uid,)).fetchone()
+    if profile["imported"]:
+        return
+    batch = data.get("instances")
+    offset, final = data.get("offset", 0), data.get("final", True)
+    if (not isinstance(batch, list) or not 1 <= len(batch) <= 10 or type(final) is not bool
+            or type(offset) is not int or offset < 0):
+        raise Failure(400, "迁移批次无效")
+    pending = json.loads(profile["pending"])
+    items = []
+    for row in batch:
+        item = spec(row)
+        if type(row.get("on")) is not bool:
+            raise Failure(400, "实例状态无效")
+        items.append({**item, "on": row["on"]})
+    if offset != len(pending):
+        if pending[offset:offset+len(items)] == items:
+            return
+        raise Failure(409, "请在原浏览器继续迁移")
+    pending.extend(items)
+    if len(pending) + active > INSTANCE_LIMIT or (not final and len(pending) >= INSTANCE_LIMIT):
+        raise Failure(409, "迁移后实例将超过 100 个，请先整理实例")
+    if not final:
+        db.execute("UPDATE rental_profiles SET pending=? WHERE user_id=?", (json.dumps(pending), uid))
+        return
+    # Reserve in the original order so the most recent running instances take priority.
+    for i, item in enumerate(pending):
+        add_instance(db, user, item, f"legacy:{i}", available, migrating=True)
+    db.execute("UPDATE rental_profiles SET pending='[]', imported=1 WHERE user_id=?", (uid,))
+
+
+def workspace(db, action, data, sid):
+    # Serialize inventory checks with writes, including simultaneous power-on requests.
+    db.execute("BEGIN" if action == "workspace" else "BEGIN IMMEDIATE")
+    user, _ = authenticate(db, "me", {}, sid)
+    if not user:
+        raise Failure(401, "登录已失效，请重新登录")
+    uid = user["id"]
+    if action != "workspace" and data.get("userId") != uid:
+        raise Failure(403, "账号已切换，请刷新页面")
+    if action in ("profile", "import"):
+        db.execute("INSERT OR IGNORE INTO rental_profiles(user_id) VALUES (?)", (uid,))
+    if action == "profile":
+        db.execute("UPDATE rental_profiles SET nickname=? WHERE user_id=?",
+                   (checked_name(data.get("nickname"), 24), uid))
+    elif action in ("create", "import"):
+        active = db.execute("SELECT COUNT(*) FROM simulated_instances WHERE user_id=? AND released_at IS NULL",
+                            (uid,)).fetchone()[0]
+        if action == "import":
+            migrate_instances(db, user, data, available_cards(db), active)
+        else:
+            item = spec(data)
+            request_id = data.get("requestId")
+            if not isinstance(request_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{16,64}", request_id):
+                raise Failure(400, "创建请求编号无效")
+            prior = db.execute("""SELECT name,node,image,disk,gpu_count AS count FROM simulated_instances
+                                  WHERE user_id=? AND request_id=?""", (uid, request_id)).fetchone()
+            if prior and dict(prior) != item:
+                raise Failure(409, "该请求编号已用于其他配置")
+            if not prior:
+                if active >= INSTANCE_LIMIT:
+                    raise Failure(409, "最多保留 100 个模拟实例")
+                add_instance(db, user, item, request_id, available_cards(db))
+    elif action in ("power", "release"):
+        iid = data.get("id")
+        if not isinstance(iid, str):
+            raise Failure(400, "实例编号无效")
+        instance = db.execute("""SELECT * FROM simulated_instances
+                                 WHERE id=? AND user_id=? AND released_at IS NULL""", (iid, uid)).fetchone()
+        if not instance:
+            raise Failure(404, "实例不存在或已释放")
+        if action == "release":
+            db.execute("UPDATE simulated_instances SET running=0,released_at=? WHERE id=? AND user_id=?",
+                       (datetime.now(timezone.utc).isoformat(), iid, uid))
+        else:
+            running = data.get("on")
+            if type(running) is not bool:
+                raise Failure(400, "请选择开机或关机")
+            if running and not instance["running"] and available_cards(db)[instance["node"]] < instance["gpu_count"]:
+                raise Failure(409, "该节点空闲卡数不足，请稍后再试")
+            db.execute("UPDATE simulated_instances SET running=? WHERE id=? AND user_id=?", (running, iid, uid))
+
+    profile = db.execute("SELECT * FROM rental_profiles WHERE user_id=?", (uid,)).fetchone()
+    rows = db.execute("""SELECT id,name,node,image,disk,gpu_count AS count,running,created_at AS createdAt
+                         FROM simulated_instances WHERE user_id=? AND released_at IS NULL
+                         ORDER BY CASE WHEN request_id LIKE 'legacy:%' THEN rowid ELSE -rowid END""", (uid,))
+    instances = []
+    for row in rows:
+        entry = dict(row)
+        entry["on"] = bool(entry.pop("running"))
+        instances.append(entry)
+    return user, {"profile": {"nickname": profile["nickname"] if profile else ""},
+                  "imported": bool(profile and profile["imported"]),
+                  "importOffset": len(json.loads(profile["pending"])) if profile else 0,
+                  "instances": instances, "available": available_cards(db)}
+
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # nginx records requests; never log payloads or session tokens here.
@@ -343,10 +517,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self):
         action = self.path.partition("?")[0].removeprefix(PREFIX)
-        if not self.path.startswith(PREFIX) or action not in (
-                "me", "health", "register", "login", "password", "logout", "code", "verify", "reset"):
+        if not self.path.startswith(PREFIX) or action not in WORKSPACE_ACTIONS.union({
+                "me", "health", "register", "login", "password", "logout", "code", "verify", "reset"}):
             raise Failure(404, "接口不存在")
-        if (self.command == "GET") != (action in ("me", "health")):
+        if (self.command == "GET") != (action in ("me", "health", "workspace")):
             raise Failure(405, "请求方式错误")
         data = {}
         if self.command == "POST":
@@ -358,9 +532,15 @@ class Handler(BaseHTTPRequestHandler):
             if action == "health":
                 db.execute("SELECT id FROM users LIMIT 1")
                 return {"ok": True}, None
-            user, token = authenticate(db, action, data, session_digest(self.headers))
+            extra = {}
+            token = None
+            sid = session_digest(self.headers)
+            if action in WORKSPACE_ACTIONS:
+                user, extra = workspace(db, action, data, sid)
+            else:
+                user, token = authenticate(db, action, data, sid)
             email_verified = verified(db, user)
-        return {"user": None if not user else {
+        return {**extra, "user": None if not user else {
             "id": user["id"], "username": user["username"], "channel": user["channel"],
             "createdAt": user["created_at"], "emailVerified": email_verified}}, token
 

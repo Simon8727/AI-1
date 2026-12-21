@@ -1,0 +1,197 @@
+"""Exercise the rental API over HTTP with temporary SQLite databases and real sessions."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+import unittest
+from unittest.mock import patch
+
+import account
+import test_account
+
+
+SPEC = {"name": "训练", "node": 5, "image": 0, "disk": 100, "count": 2}
+CREATE = {**SPEC, "requestId": "test-request-001"}
+LEGACY = {**SPEC, "on": True}
+
+
+class Workspace(unittest.TestCase):
+    # Reuse the server fixture without inheriting the entire account test suite.
+    setUpClass = classmethod(test_account.Accounts.setUpClass.__func__)
+    tearDownClass = classmethod(test_account.Accounts.tearDownClass.__func__)
+    raw_request = test_account.Accounts.request
+    issue = test_account.Accounts.issue
+
+    def setUp(self):
+        test_account.Accounts.setUp(self)
+        self.owners = {}
+
+    def request(self, route, data=None, cookie="", status=200, origin=account.ORIGIN):
+        if cookie and route in ("create", "power", "release", "profile", "import"):
+            data = {"userId": self.owners[cookie], **data}
+        body, new_cookie = self.raw_request(route, data, cookie, status, origin)
+        if new_cookie and route in ("register", "login"):
+            self.owners[new_cookie] = body["user"]["id"]
+        return body, new_cookie
+
+    def register(self, email="first@example.com"):
+        return self.request("register", {"email": email, "code": self.issue(email),
+                                         "password": "sample-test-1"})[1]
+
+    def workspace(self, cookie):
+        return self.request("workspace", cookie=cookie)[0]
+
+    def test_auth_required(self):
+        for action, data in (("workspace", None), ("create", CREATE), ("power", {}),
+                             ("release", {}), ("profile", {}), ("import", {})):
+            with self.subTest(action=action):
+                self.request(action, data, status=401)
+        cookie = self.register()
+        self.raw_request("create", CREATE, cookie, 403)
+        self.request("create", {**CREATE, "userId": "wrong-user"}, cookie, 403)
+        self.request("create", CREATE, cookie, 403, origin="https://example.test")
+        self.request("logout", {}, cookie)
+        self.request("workspace", cookie=cookie, status=401)
+
+    def test_cross_session_and_retries(self):
+        first = self.register()
+        second = self.request("login", {"username": "first@example.com", "password": "sample-test-1"})[1]
+        before = self.workspace(first)
+        self.assertFalse(before["imported"])
+        self.assertEqual(before["instances"], [])
+        self.assertEqual(before["available"], [6, 4, 8, 4, 5, 2])
+        for nickname in ("云", "创" * 24):
+            saved, _ = self.request("profile", {"nickname": nickname}, first)
+            self.assertEqual(saved["profile"]["nickname"], nickname)
+        created, _ = self.request("create", CREATE, first)
+        instance, = created["instances"]
+        self.assertTrue(instance["id"])
+        self.assertTrue(instance["createdAt"])
+        self.assertTrue(instance["on"])
+        for key, value in SPEC.items():
+            self.assertEqual(instance[key], value)
+        account.initialize()
+        self.assertEqual(created, self.workspace(second))
+        self.assertEqual(created, self.request("create", CREATE, second)[0])
+        self.request("create", {**CREATE, "disk": 200}, second, 409)
+        self.assertEqual(self.workspace(first)["instances"], [instance])
+
+    def test_shared_inventory_and_ownership(self):
+        alice, bob = self.register(), self.register("second@example.com")
+        self.request("profile", {"nickname": "私有昵称"}, alice)
+        result, _ = self.request("create", CREATE, alice)
+        ref = {"id": result["instances"][0]["id"]}
+        other = self.workspace(bob)
+        self.assertNotEqual(other["profile"]["nickname"], "私有昵称")
+        self.assertEqual(other["instances"], [])
+        self.assertEqual(other["available"][5], 0)
+        self.request("power", {**ref, "on": False}, bob, 404)
+        self.request("release", ref, bob, 404)
+        self.request("create", CREATE, bob, 409)
+        self.assertEqual(result, self.workspace(alice))
+        self.request("power", {**ref, "on": False}, alice)
+        self.assertEqual(self.workspace(bob)["available"][5], 2)
+        other, _ = self.request("create", CREATE, bob)
+        self.request("power", {**ref, "on": True}, alice, 409)
+        self.request("release", {"id": other["instances"][0]["id"]}, bob)
+        self.request("power", {**ref, "on": True}, alice)
+        self.assertEqual(self.workspace(bob)["available"][5], 0)
+        self.request("release", ref, alice)
+        self.assertEqual(self.workspace(alice)["instances"], [])
+        self.assertEqual(self.request("create", CREATE, alice)[0]["instances"], [])
+        self.assertEqual(self.workspace(bob)["available"][5], 2)
+
+    def test_concurrent_retries(self):
+        cookie = self.register()
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results = list(pool.map(lambda _: self.request("create", CREATE, cookie)[0], range(3)))
+        self.assertEqual(len(results[0]["instances"]), 1)
+        self.assertEqual(results, [self.workspace(cookie)] * 3)
+
+    def test_upgrade_backs_up_existing_accounts(self):
+        cookie = self.register()
+        source = account.DATABASE
+        legacy = str(Path(source).with_name("legacy.db"))
+        with closing(sqlite3.connect(source)) as original, closing(sqlite3.connect(legacy)) as old, old:
+            for table in ("users", "sessions", "verified_email"):
+                old.execute(original.execute("SELECT sql FROM sqlite_master WHERE name=?", (table,)).fetchone()[0])
+                for row in original.execute(f"SELECT * FROM {table}"):
+                    old.execute(f"INSERT INTO {table} VALUES ({','.join('?' for _ in row)})", row)
+        with patch.object(account, "DATABASE", legacy):
+            account.initialize()
+            self.assertTrue(self.workspace(cookie)["user"]["emailVerified"])
+            self.request("create", CREATE, cookie)
+            account.initialize()
+            self.assertEqual(len(self.workspace(cookie)["instances"]), 1)
+            with closing(sqlite3.connect(legacy + ".before-workspace")) as backup:
+                self.assertEqual(backup.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+                self.assertEqual(backup.execute("SELECT id FROM users").fetchone()[0], self.owners[cookie])
+                self.assertIsNone(backup.execute("SELECT 1 FROM sqlite_master WHERE name='rental_profiles'").fetchone())
+
+    def test_import_atomic_and_idempotent(self):
+        first, second = self.register(), self.register("second@example.com")
+        self.request("create", CREATE, first)
+        invalid = {"instances": [LEGACY, {**LEGACY, "count": -1}], "offset": 0, "final": True}
+        self.request("import", invalid, second, 400)
+        self.assertFalse(self.workspace(second)["imported"])
+        self.assertEqual(self.workspace(second)["instances"], [])
+        data = {"instances": [LEGACY, {**LEGACY, "name": "关机实例", "node": 1, "on": False}],
+                "offset": 0, "final": True}
+        result, _ = self.request("import", data, second)
+        self.assertTrue(result["imported"])
+        self.assertEqual(len(result["instances"]), 2)
+        self.assertFalse(any(row["on"] for row in result["instances"]))
+        self.assertEqual(result["available"], [6, 4, 8, 4, 5, 0])
+        account.initialize()
+        self.assertEqual(result, self.request("import", data, second)[0])
+        self.assertFalse(self.workspace(first)["imported"])
+
+    def test_resume_import(self):
+        cookie = self.register()
+        batch = {"instances": [{**LEGACY, "name": str(n)} for n in range(10)],
+                 "offset": 0, "final": False}
+        first, _ = self.request("import", batch, cookie)
+        self.assertFalse(first["imported"])
+        self.assertEqual(first["importOffset"], 10)
+        self.assertEqual(first["instances"], [])
+        self.assertEqual(first["available"][5], 2)
+        account.initialize()
+        self.assertEqual(first, self.workspace(cookie))
+        self.assertEqual(first, self.request("import", batch, cookie)[0])
+        self.request("import", {**batch, "offset": 8}, cookie, 409)
+        self.request("import", {**batch, "instances": [LEGACY]}, cookie, 409)
+        result, _ = self.request("import", {"instances": [LEGACY], "offset": 10, "final": True}, cookie)
+        self.assertTrue(result["imported"])
+        self.assertEqual(len(result["instances"]), 11)
+        self.assertEqual(sum(row["on"] for row in result["instances"]), 1)
+
+    def test_import_limit(self):
+        cookie = self.register()
+        for offset in range(0, 90, 10):
+            self.request("import", {"instances": [LEGACY]*10, "offset": offset, "final": False}, cookie)
+        self.request("import", {"instances": [LEGACY]*9, "offset": 90, "final": False}, cookie)
+        self.request("import", {"instances": [LEGACY]*2, "offset": 99, "final": True}, cookie, 409)
+        self.request("import", {"instances": [LEGACY], "offset": 99, "final": False}, cookie, 409)
+        state = self.workspace(cookie)
+        self.assertEqual(state["instances"], [])
+        self.assertEqual(state["importOffset"], 99)
+        final, _ = self.request("import", {"instances": [LEGACY], "offset": 99, "final": True}, cookie)
+        self.assertEqual(len(final["instances"]), 100)
+
+    def test_validation(self):
+        cookie = self.register()
+        for key, value in (("requestId", "short"), ("requestId", "a"*65), ("requestId", "!"*16),
+                           ("count", 3), ("count", True), ("disk", 42), ("node", -1),
+                           ("node", 6), ("image", 4), ("image", False), ("name", "x"*49)):
+            with self.subTest(key=key, value=value):
+                self.request("create", {**CREATE, key: value}, cookie, 400)
+        for nickname in (" ", None, "x"*25):
+            self.request("profile", {"nickname": nickname}, cookie, 400)
+        self.assertEqual(self.workspace(cookie)["instances"], [])
+        row = self.request("create", CREATE, cookie)[0]["instances"][0]
+        self.request("power", {"id": row["id"], "on": "false"}, cookie, 400)
+        self.assertTrue(self.workspace(cookie)["instances"][0]["on"])
+
+
+if __name__ == "__main__":
+    unittest.main()

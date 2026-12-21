@@ -4,6 +4,7 @@
     ['/console', '控制台总览', 'gauge'],
     ['/console/create', '算力市场', 'cpu'],
     ['/console/instances', '我的实例', 'server'],
+    ['/console/profile', '个人资料', 'user'],
     ['/console/security', '账号安全', 'shield']
   ];
   const nodes = [
@@ -25,7 +26,7 @@
     box.scrollIntoView({block:'nearest'});
   };
 
-  async function request(endpoint, data) {
+  async function request(endpoint, data, full=false) {
     const response = await fetch('/account-api/' + endpoint, {
       method: data ? 'POST' : 'GET', credentials:'same-origin', cache:'no-store',
       headers: data ? {'Content-Type':'application/json'} : {},
@@ -33,8 +34,12 @@
     }).catch(() => { throw Error('无法连接账号服务，请稍后重试。'); });
     if (endpoint === 'me' && response.status === 401) return null;
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !('user' in result)) throw Error(result.error || '账号服务暂时不可用，请稍后重试。');
-    return result.user;
+    if (!response.ok || !('user' in result)) {
+      const error = Error(result.error || '账号服务暂时不可用，请稍后重试。');
+      error.status = response.status;
+      throw error;
+    }
+    return full ? result : result.user;
   }
   const session = () => request('me');
 
@@ -134,40 +139,85 @@
     };
   }
 
-  function simulate(page, user, path) {
-    const key = 'zjyc:simulation:v1:' + user.id;
-    let list;
+
+  async function loadWorkspace(user) {
+    const state = await request('workspace', undefined, true);
+    if (state.user?.id !== user.id) throw Error('登录账号已变更，请刷新。');
+    return state;
+  }
+
+  async function migrate(user, state, notice) {
+    if (state.imported) return state;
+    let old;
     try {
-      list = JSON.parse(localStorage.getItem(key) || '[]');
-      if (!Array.isArray(list) || list.some(x => !x || !Number.isInteger(x.node) || !nodes[x.node] ||
-        !Number.isInteger(x.image) || !images[x.image] || ![1,2,4,8].includes(x.count) ||
-        typeof x.name !== 'string' || typeof x.on !== 'boolean')) throw Error();
+      old = JSON.parse(localStorage.getItem('zjyc:simulation:v1:' + user.id) || '[]');
+      if (!Array.isArray(old) || old.length > 100) throw Error();
     } catch {
-      page.innerHTML = '<p>无法读取模拟实例，请检查浏览器的本地存储设置。</p>';
-      return;
+      notice.textContent = '本机模拟实例无法自动导入，请检查浏览器存储和实例数量（最多 100 条）。';
+      return state;
     }
-    const free = id => nodes[id][6] - list.reduce((sum,x)=>sum+(x.node===id && x.on?x.count:0),0);
+    if (!old.length) {
+      if (state.importOffset) notice.textContent='旧实例尚未同步完成，请回到原浏览器刷新控制台。';
+      return state;
+    }
+    try {
+      for (let offset = 0; offset < old.length && !state.imported; offset += 10) {
+        const instances = old.slice(offset,offset+10).map(({name,node,count,image,disk,on}) =>
+          ({name,node,count,image,disk,on}));
+        state = await request('import', {userId:user.id, instances, offset, final:offset+10>=old.length}, true);
+      }
+      if (!state.imported) throw Error();
+      notice.textContent = '本机模拟实例已同步，原始备份已保留。库存不足的实例将以关机状态导入。';
+    } catch {
+      notice.textContent = '本机实例尚未全部同步，原始数据已保留。请点击刷新重试。';
+    }
+    return state;
+  }
+
+  const dateLabel = iso => new Date(iso).toLocaleString('zh-CN', {
+    year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false
+  });
+
+  function simulate(page, user, path, state) {
     const summary = path === '/console';
+    const free = id => state.available[id];
     const renderList = () => {
+      const list = state.instances;
       const running = list.filter(x=>x.on);
-      const stats = [['全部实例',list.length,'server'],['运行中',running.length,'activity'],['使用中 GPU',running.reduce((n,x)=>n+x.count,0),'cpu']];
+      const stats = [['全部实例',list.length,'server'],['运行中',running.length,'activity'],
+        ['已关机',list.length-running.length,'stop'],['使用中 GPU',running.reduce((n,x)=>n+x.count,0),'cpu']];
       page.innerHTML = `${summary?`<div class="ua-stats">${stats.map(([title,value,mark])=>`<a href="#/console/instances">${icon(mark)}<span>${title}<strong>${value}</strong></span></a>`).join('')}</div>`:''}
-        <section><div class="ua-bar"><h2>${summary?'最近实例':'全部实例'}</h2>${summary?'<a href="#/console/instances">查看全部 →</a>':''}</div>
-        ${list.length ? list.slice(0,summary?4:list.length).map((x,i)=>`<div class="ua-row">
+        <section><div class="ua-bar"><h2>${summary?'最近创建':'全部实例'} <small>${summary? '最多显示 4 台':list.length+' 台'}</small></h2>${summary?'<a href="#/console/instances">查看全部 →</a>':''}</div>
+        ${list.length ? `<div class="ua-row ua-labels"><div>实例名称 / 运行镜像</div><div>GPU / 存储</div><div>状态 / 创建时间</div><div>操作</div></div>`+
+          list.slice(0,summary?4:list.length).map((x,i)=>`<div class="ua-row">
           <div><strong>${esc(x.name)}</strong><small>${images[x.image]}</small></div>
           <div>${nodes[x.node][0]} × ${x.count}<small>${nodes[x.node][4]} · 数据盘 ${Number(x.disk)} GB</small></div>
-          <span class="${x.on?'ua-on':''}">● ${x.on?'运行中':'已关机'}</span>
-          <div class="ua-ops"><button data-power="${i}">${x.on?'关机':'开机'}</button><button data-remove="${i}">释放</button></div>
-        </div>`).join('') : `<div class="ua-empty"><img src="assets/orbit-compute.svg" width="86" height="86" alt=""><h3>还没有模拟实例</h3><p>选择 GPU 和运行镜像，体验创建与管理实例。</p>${link('/console/create','前往算力市场',true)}</div>`}</section>${alertBox}`;
+          <div><span class="ua-status ${x.on?'ua-on':''}">● ${x.on?'运行中':'已关机'}</span><small>${dateLabel(x.createdAt)}</small></div>
+          <div class="ua-ops"><button data-power="${i}">${x.on?'关机':'开机'}</button><button class="ua-release" data-remove="${i}">释放</button></div>
+        </div>`).join('') : `<div class="ua-empty"><img src="assets/orbit-compute.svg" width="86" height="86" alt=""><h3>还没有模拟实例</h3><p>在算力市场选择 GPU 和镜像，创建你的第一台实例。</p>${link('/console/create','前往算力市场',true)}</div>`}</section>${alertBox}
+        ${summary?`<section class="ua-supply"><div class="ua-bar"><h2>算力市场 <small>共享模拟库存</small></h2><a href="#/console/create">全部规格 →</a></div>
+          <div class="ua-stock">${nodes.map(([name,ram,,,region,price,total],i)=>`<a href="#/console/create?node=${i}">
+            <div><strong>${name}</strong><small>${region} · ${ram} GB 显存</small></div>
+            <div>${free(i)}/${total} 张空闲<small>¥${price.toFixed(2)} / 时</small></div>
+          </a>`).join('')}</div></section>`:''}`;
     };
-    function save(next) {
-      try { localStorage.setItem(key,JSON.stringify(next)); }
-      catch { report(page,'保存失败，请检查浏览器本地存储。'); return; }
-      list = next;
-      if (path === '/console/create') location.hash = '/console/instances';
-      else renderList();
+    let busy = false;
+    async function save(action, data) {
+      if (busy) return;
+      busy = true;
+      page.inert = true;
+      try {
+        state = await request(action, {...data,userId:user.id}, true);
+        if (!page.isConnected) return;
+        if (action==='create') location.hash='/console/instances';
+        else renderList();
+      } catch (err) {
+        if ((err.status===409 || err.status===404) && action!=='create') {
+          try { state = await loadWorkspace(user); renderList(); } catch {}
+        }
+        report(page,err.message);
+      } finally { busy=false; page.inert=false; }
     }
-
     function market(count=1, model='全部') {
       page.innerHTML = `<section><div class="ua-bar"><h2>选择 GPU</h2><div class="ua-ops">
         <select aria-label="GPU 型号" id="ua-model">${['全部',...nodes.map(n=>n[0])].map(v=>`<option value="${v}" ${model===v?'selected':''}>${v==='全部'?'全部型号':v}</option>`).join('')}</select>
@@ -190,26 +240,30 @@
           <label>实例名称<input name="instance" maxlength="48" placeholder="留空自动生成，请勿填写个人信息"></label>${alertBox}
           <button class="ua-btn ua-primary">创建模拟实例并开机</button></form></section>`;
         page.querySelector('#ua-back').onclick = () => market(count,model);
+        let requestId = crypto.randomUUID();
+        page.querySelector('form').oninput = () => { requestId = crypto.randomUUID(); };
         page.querySelector('form').onsubmit = e => {
           e.preventDefault();
           const data = new FormData(e.target);
-          save([{node:id,count,image:+data.get('image'),disk:+data.get('disk'),name:data.get('instance').trim() || 'gpu-'+Date.now().toString().slice(-6),on:true},...list]);
+          save('create',{node:id,count,image:+data.get('image'),disk:+data.get('disk'),name:data.get('instance').trim() || 'gpu-'+requestId.slice(0,6),requestId});
         };
         window.scrollTo(0,0);
       });
     }
-    if (path === '/console/create') return market();
+    if (path === '/console/create') {
+      const selected = new URLSearchParams(location.hash.split('?')[1]).get('node');
+      return market(1, /^[0-5]$/.test(selected) ? nodes[selected][0] : '全部');
+    }
     renderList();
     page.onclick = e => {
       const button = e.target.closest('button');
       if (!button) return;
       const {power,remove} = button.dataset;
-      if (power !== undefined) {
-        const row = list[+power];
-        if (!row.on && free(row.node)<row.count) return report(page,'该节点空闲卡数不足。');
-        save(list.map((x,i)=>i===+power?{...x,on:!x.on}:x));
-      } else if (remove !== undefined && confirm('确定释放这个模拟实例？本机的这条记录将被删除。')) {
-        save(list.filter((x,i)=>i!==+remove));
+      const row = state.instances[power ?? remove];
+      if (!row) return;
+      if (power !== undefined) save('power',{id:row.id,on:!row.on});
+      else if (confirm(`确定释放「${row.name}」？该模拟实例将从所有设备移除，无法恢复。`)) {
+        save('release',{id:row.id});
       }
     };
   }
@@ -235,16 +289,72 @@
       bindAuth(box,path.slice(1),next);
       return;
     }
-    const security = path === '/console/security';
-    box.innerHTML = `<div class="ua-shell"><aside><strong>${icon('user')} ${esc(user.username)}</strong>
-      ${routes.map(([to,label,mark])=>`<a href="#${to}" ${to===path?'aria-current="page"':''}>${icon(mark)}${label}</a>`).join('')}
-      <button id="ua-exit">${icon('logout')}退出登录</button></aside>
-      <div class="ua-content"><div class="ua-heading"><h1>${routes.find(x=>x[0]===path)?.[1]||'控制台'}</h1>
-      ${!security && path!=='/console/create'?link('/console/create','＋ 创建实例',true):''}</div>
-      ${alertBox}${security?'':'<div class="ua-tip">模拟租赁 · 不占用真实 GPU，不产生费用。模拟实例只保存在当前浏览器。</div>'}
+
+    const security = path === '/console/security', profile = path === '/console/profile';
+    let state;
+    try { state = await loadWorkspace(user); }
+    catch (err) {
+      box.innerHTML = '<p class="ua-wait">加载控制台失败。<button>重新连接</button></p>';
+      box.querySelector('button').onclick = () => mount(root,path);
+      return;
+    }
+    if (!box.isConnected) return;
+    user = state.user;
+    box.classList.add('ua-desk');
+    const nickname = state.profile.nickname || user.username.split('@')[0];
+    const avatar = `<span class="ua-avatar">${esc(Array.from(nickname)[0].toUpperCase())}</span>`;
+    box.innerHTML = `<div class="ua-top">
+      <button id="ua-fold" aria-controls="ua-nav" aria-label="展开或收起侧栏">${icon('menu')}</button>
+      <a href="#/" class="ua-logo"><img width="27" height="27" src="assets/star-mark.svg" alt="">智算云创<b>AICloud</b></a>
+      <strong>算力控制台</strong><a class="ua-home" href="#/">返回官网</a>
+      <a class="ua-identity" href="#/console/profile" aria-label="个人资料">${avatar}<span>${esc(nickname)}</span></a>
+      <button id="ua-exit" aria-label="退出登录" title="退出登录">${icon('logout')}</button>
+    </div>
+    <div class="ua-shell"><aside id="ua-nav" aria-label="控制台导航">
+      ${routes.map(([to,label,mark],i)=>`${i===1?'<small>算力服务</small>':i===3?'<small>个人中心</small>':''}<a href="#${to}" aria-label="${label}" title="${label}" ${to===path?'aria-current="page"':''}>${icon(mark)}<span>${label}</span></a>`).join('')}
+    </aside>
+    <div class="ua-content"><div class="ua-heading"><h1>${routes.find(x=>x[0]===path)[1]}</h1>
+      <div class="ua-ops"><button class="ua-btn" id="ua-refresh" title="刷新" aria-label="刷新">${icon('refresh')}</button>
+      ${!security && !profile && path!=='/console/create'?link('/console/create','＋ 创建实例',true):''}</div></div>
+      ${alertBox}${security||profile?'':'<div class="ua-tip">模拟租赁 · 使用共享模拟库存，不占用真实 GPU，不产生费用。实例随账号同步。</div>'}
       <div class="ua-page"></div></div></div>`;
+    const fold = box.querySelector('#ua-fold');
+    const collapse = value => {
+      box.classList.toggle('ua-folded',value);
+      fold.setAttribute('aria-expanded',String(!value));
+    };
+    let folded = matchMedia('(max-width:740px)').matches;
+    try { folded ||= localStorage.getItem('zjyc:fold') === 'yes'; } catch {}
+    collapse(folded);
+    fold.onclick = () => {
+      collapse(!box.classList.contains('ua-folded'));
+      if (!matchMedia('(max-width:740px)').matches) {
+        try { localStorage.setItem('zjyc:fold',box.classList.contains('ua-folded')?'yes':'no'); } catch {}
+      }
+    };
+    box.querySelector('#ua-refresh').onclick = () => mount(root,path);
     const page = box.querySelector('.ua-page');
-    if (security) {
+    if (profile) {
+      page.innerHTML = `<section><div class="ua-bar"><h2>账号信息</h2></div>
+        <form class="ua-form"><div class="ua-person">${avatar}<div><strong>${esc(user.username)}</strong>
+        <small>注册于 ${dateLabel(user.createdAt)}</small></div></div>
+        <label>昵称<input name="nickname" maxlength="24" required value="${esc(state.profile.nickname || '')}" placeholder="输入 1–24 个字符"></label>
+        ${alertBox}<button class="ua-btn ua-primary">保存昵称</button>
+        <div class="ua-switch"><a href="#/console/security">前往账号安全 →</a></div></form></section>`;
+      const form=page.querySelector('form');
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        form.inert=true;
+        try {
+          await request('profile',{nickname:form.elements.nickname.value.trim(),userId:user.id});
+          if (!form.isConnected) return;
+          await mount(root,path);
+          const title=root.querySelector('.ua-person small');
+          if (title) title.textContent+=' · 已保存';
+        } catch (err) {report(form,err.message);}
+        finally {form.inert=false;}
+      };
+    } else if (security) {
       const emailAccount = user.username.includes('@');
       const verify = emailAccount && user.emailVerified === false;
       page.innerHTML = `<section><div class="ua-bar"><h2>${esc(user.username)}</h2><span>${emailAccount && user.emailVerified?'邮箱已验证 · ':''}注册渠道 · ${esc(user.channel)}</span></div>
@@ -270,7 +380,11 @@
           finally { button.disabled = false; }
         };
       }
-    } else simulate(page,user,path);
+    } else {
+      page.innerHTML='<p class="ua-wait">正在同步实例…</p>';
+      state = await migrate(user,state,box.querySelector('.ua-notice'));
+      if (box.isConnected) simulate(page,user,path,state);
+    }
     box.querySelector('#ua-exit').onclick = async () => {
       try { await request('logout',{}); location.hash = '/login'; }
       catch (err) { report(box,err.message); }
