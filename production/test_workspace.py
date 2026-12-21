@@ -46,7 +46,7 @@ class Workspace(unittest.TestCase):
                              ("release", {}), ("profile", {}), ("import", {}), ("restart", {}),
                              ("save-image", {}), ("delete-image", {}), ("expand", {}), ("billing", None),
                              ("recharge", {}), ("dashboard", None), ("messages", None), ("badge", None),
-                             ("read-message", {})):
+                             ("read-message", {}), ("settings", None), ("save-settings", {})):
             with self.subTest(action=action):
                 self.request(action, data, status=401)
         cookie = self.register()
@@ -384,6 +384,56 @@ class Workspace(unittest.TestCase):
         order, = self.request("billing", cookie=cookie)[0]["orders"]
         self.assertLess(order["seconds"], 60)
         self.assertTrue(Path(account.DATABASE + ".before-billing").is_file())
+
+    def test_settings_partial_updates_are_private(self):
+        alice, bob = self.register(), self.register("second@example.com")
+        defaults = dict(company="", role="", email="", usage=True, recharge=True, warning=True)
+        self.assertEqual(self.request("settings", cookie=alice)[0]["settings"], defaults)
+        self.request("save-settings", {"userId": self.owners[bob], "company": "x"}, alice, 403)
+        self.request("save-settings", {"nickname": " 云 ", "company": " 研发组 ", "role": " 工程师 "}, alice)
+        self.request("save-settings", {"email": " Example@Example.COM "}, alice)
+        self.request("save-settings", {"warning": False}, alice)
+        account.initialize()
+        session = self.request("login", {"username": "first@example.com", "password": "sample-test-1"})[1]
+        result = self.request("settings", cookie=session)[0]
+        self.assertEqual(result["profile"]["nickname"], "云")
+        self.assertEqual(result["settings"], dict(defaults, company="研发组", role="工程师",
+                                                   email="example@example.com", warning=False))
+        self.assertEqual(result["user"]["username"], "first@example.com")
+        self.assertTrue(result["user"]["emailVerified"])
+        self.assertEqual(self.request("settings", cookie=bob)[0]["settings"], defaults)
+        self.assertEqual(self.request("save-settings", {"email": ""}, alice)[0]["settings"]["email"], "")
+
+    def test_settings_invalid_updates_roll_back(self):
+        cookie = self.register()
+        before = self.request("settings", cookie=cookie)[0]
+        for invalid in ({}, {"nickname": ""}, {"nickname": "组长", "email": "x@y"},
+                        {"nickname": "x"*25}, {"company": "x"*41}, {"role": "x"*25},
+                        {"company": None}, {"email": 1}, {"role": "a\nb"}, {"usage": 0},
+                        {"recharge": "false"}, {"warning": None}, {"system": False}):
+            self.request("save-settings", invalid, cookie, 400)
+        self.assertEqual(before, self.request("settings", cookie=cookie)[0])
+
+    def test_notification_preferences_and_upgrade(self):
+        cookie = self.register()
+        with closing(sqlite3.connect(account.DATABASE)) as db, db:
+            db.execute("DROP TABLE user_settings")
+        account.initialize()
+        self.assertTrue(Path(account.DATABASE + ".before-settings").is_file())
+        self.request("create", CREATE, cookie)
+        self.request("recharge", {"amount": 1000, "requestId": "f"*32}, cookie)
+        self.request("save-settings", dict(warning=False, usage=False, recharge=False), cookie)
+        for action in ("dashboard", "messages"):
+            result = self.request(action, cookie=cookie)[0]
+            self.assertEqual([m["kind"] for m in result["messages"]], ["system"])
+            self.assertEqual(result["summary"]["warning"], "low")
+            self.assertEqual(result["summary"]["unread"], 1)
+        self.request("read-message", {"id": "all"}, cookie)
+        self.assertEqual(self.request("badge", cookie=cookie)[0]["unread"], 0)
+        self.request("save-settings", {"recharge": True}, cookie)
+        self.assertEqual(self.request("badge", cookie=cookie)[0]["unread"], 1)
+        self.assertEqual([m["kind"] for m in self.request("messages", cookie=cookie)[0]["messages"]],
+                         ["recharge", "system"])
 
     def test_message_reads_are_private_and_persistent(self):
         alice, bob = self.register(), self.register("second@example.com")

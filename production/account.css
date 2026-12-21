@@ -580,3 +580,47 @@
  .ua-top .ua-identity {margin-left:0}
 }
 @media(max-width:370px){.ua-top .ua-logo b {display:none}}
+
+.pc {overflow-wrap:anywhere}
+.pc .pc-summary,.pc-row,.pc-tabs {display:flex;align-items:center;gap:16px;padding:22px 26px}
+.pc .pc-summary {background:linear-gradient(106deg,#edf5ff,#fff 65%);justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}
+.pc-summary code {font-size:13px}
+.pc-grid {display:grid;grid-template-columns:1.2fr 1fr;gap:18px;align-items:start}
+.pc .ua-form {padding:22px 26px}
+.pc .ua-form label:first-child {margin-top:0}
+.pc .ua-form button[type=submit],.pc-grid .ua-form .ua-primary {width:auto;min-width:120px;min-height:39px}
+.pc .ua-form .ua-code button {margin-top:0}
+.pc-row {border-bottom:1px solid #edf1f8}
+.pc-row:last-child {border-bottom:0}
+.pc-row[hidden],.pc [hidden] {display:none}
+.pc-row>svg {width:38px;height:38px;flex:none;padding:9px;color:#235eda;background:#edf4ff;border-radius:10px}
+.pc-row>div {flex:1;min-width:0}
+.pc-row>div strong {font-weight:600;font-size:15px}
+.pc-row small {font-size:13px}
+.pc-row>:last-child {flex:none}
+.pc .pc-row input[role=switch] {appearance:none;width:42px;height:24px;min-height:0;background:#a6b4c7;padding:3px;cursor:pointer;border:0;border-radius:20px}
+.pc-row input[role=switch]:before {display:block;content:"";background:white;width:18px;height:18px;border-radius:50%}
+.pc .pc-row input[role=switch]:checked {background:#2466e5}
+.pc-row input[role=switch]:checked:before {transform:translateX(18px)}
+.pc-foot {padding:20px 26px}
+.pc-foot p {margin-bottom:16px;font-size:13px}
+.pc-result:not(:empty) {display:inline-block;margin:12px;color:#08775e}
+.pc-tabs {border-bottom:1px solid #e3eaf5;gap:28px;padding-block:0}
+.pc-tabs a {padding:17px 0;border-bottom:2px solid transparent;color:#536883;font-size:15px}
+.pc-tabs a[aria-current] {border-color:currentColor;color:#195ad8;font-weight:600}
+.pc-caption {background:#f6f9fe;color:#4b6485;padding:12px 26px;font-size:13px}
+.pc-ok,.pc-fail {font-size:13px;border-radius:5px;padding:3px 9px;color:#087960;background:#e9faf3}
+.pc-fail {color:#a3402d;background:#fff2ea}
+.pc .ix-pane p {line-height:1.7;font-size:13px}
+.pc .ua-password {background:#fbfcff;border-left:3px solid #2563eb}
+@media(max-width:1010px){.pc-grid {grid-template-columns:1fr}}
+@media(max-width:740px){
+ .pc .pc-summary,.pc-row,.pc .ua-form,.pc-foot {padding:16px;gap:10px}
+ .pc-caption,.pc-tabs {padding-inline:16px}
+ .pc-row>svg {width:30px;height:30px;padding:6px}
+ .pc-summary code {font-size:12px}
+ .pc .ua-person .ua-avatar {width:42px;height:42px;font-size:18px}
+ .pc .pc-row button {font-size:13px}
+ .pc-row small {font-size:12px}
+}
+@media(max-width:370px){.pc-row>svg {display:none}}

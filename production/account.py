@@ -36,8 +36,8 @@ codes = {}
 PURPOSES = {"register": "注册账号", "reset": "重置密码", "verify": "验证已有账号邮箱"}
 WORKSPACE_ACTIONS = {"workspace", "profile", "create", "power", "restart", "release", "import",
                      "save-image", "delete-image", "expand", "billing", "recharge",
-                     "dashboard", "messages", "read-message", "badge"}
-WORKSPACE_READS = {"workspace", "billing", "dashboard", "messages", "badge"}
+                     "dashboard", "messages", "read-message", "badge", "settings", "save-settings"}
+WORKSPACE_READS = {"workspace", "billing", "dashboard", "messages", "badge", "settings"}
 # Stable indices match the original browser simulation's GPU and image catalogues.
 HOURLY_CENTS = (218, 198, 480, 860, 1080, 1800)
 CAPACITY = (6, 4, 8, 4, 5, 2)
@@ -63,7 +63,7 @@ def initialize():
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         upgrades = (("rental_profiles", ".before-workspace"), ("instance_boots", ".before-boots"),
                     ("personal_images", ".before-images"), ("billing_orders", ".before-billing"),
-                    ("message_reads", ".before-messages"))
+                    ("message_reads", ".before-messages"), ("user_settings", ".before-settings"))
         suffix = next((suffix for table, suffix in upgrades if table not in tables), None)
         if "users" in tables and suffix:
             with closing(sqlite3.connect(DATABASE + suffix)) as backup:
@@ -138,6 +138,11 @@ def initialize():
             CREATE TABLE IF NOT EXISTS message_reads (
                 user_id TEXT NOT NULL REFERENCES users(id), message_id TEXT NOT NULL,
                 PRIMARY KEY(user_id, message_id)
+            );
+            CREATE TABLE IF NOT EXISTS user_settings (
+                user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                company TEXT NOT NULL, role TEXT NOT NULL, mock_email TEXT NOT NULL,
+                usage INTEGER NOT NULL, recharge INTEGER NOT NULL, warning INTEGER NOT NULL
             );
             COMMIT;
         """)
@@ -570,6 +575,38 @@ def billing(db, uid):
             "hourly": hourly, "asOf": now.isoformat()}
 
 
+def settings(db, uid):
+    row = db.execute("""SELECT company,role,mock_email AS email,usage,recharge,warning
+                        FROM user_settings WHERE user_id=?""", (uid,)).fetchone()
+    if not row:
+        return dict(company="", role="", email="", usage=True, recharge=True, warning=True)
+    return dict(row, usage=bool(row["usage"]), recharge=bool(row["recharge"]), warning=bool(row["warning"]))
+
+
+def save_settings(db, uid, data):
+    current = settings(db, uid)
+    if "nickname" not in data and not current.keys() & data.keys():
+        raise Failure(400, "请提供要更新的设置")
+    if "nickname" in data:
+        db.execute("""INSERT INTO rental_profiles(user_id,nickname) VALUES (?,?)
+                      ON CONFLICT(user_id) DO UPDATE SET nickname=excluded.nickname""",
+                   (uid, checked_name(data["nickname"], 24)))
+    data = {**current, **data}
+    if any(not isinstance(data.get(k), str) for k in ("company", "role", "email")):
+        raise Failure(400, "资料格式错误，选填项可留空")
+    if any(type(data.get(k)) is not bool for k in ("usage", "recharge", "warning")):
+        raise Failure(400, "请选择有效的通知设置")
+    company = checked_name(data["company"], 40) if data["company"].strip() else ""
+    role = checked_name(data["role"], 24) if data["role"].strip() else ""
+    # Simulated binding never changes the login, verified address or mail recipient.
+    email = login_name(data, "settings") if data["email"].strip() else ""
+    db.execute("""INSERT INTO user_settings(user_id,company,role,mock_email,usage,recharge,warning)
+                  VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET
+                  company=excluded.company,role=excluded.role,mock_email=excluded.mock_email,
+                  usage=excluded.usage,recharge=excluded.recharge,warning=excluded.warning""",
+               (uid, company, role, email, data["usage"], data["recharge"], data["warning"]))
+
+
 def inbox(db, user, action, data):
     uid = user["id"]
     bill = billing(db, uid)
@@ -594,6 +631,8 @@ def inbox(db, user, action, data):
     if warning:
         # A new run, recharge or severity change makes the active alert unread again.
         messages.insert(0, dict(id=warning + "-" + orders[0]["id"], kind="warning", level=warning))
+    preferences = settings(db, uid)
+    messages = [m for m in messages if preferences[m["kind"]]]
     messages.append(dict(id="simulation-v1", kind="system"))
     if action == "read-message":
         key = data.get("id")
@@ -623,10 +662,17 @@ def workspace(db, action, data, sid):
         raise Failure(403, "账号已切换，请刷新页面")
     if action == "badge":
         return user, inbox(db, user, action, data)
-    if action in ("billing", "recharge", "messages", "read-message"):
-        if action == "recharge":
-            recharge(db, uid, data)
-        result = billing(db, uid) if action in ("billing", "recharge") else inbox(db, user, action, data)
+    if action in ("billing", "recharge", "messages", "read-message", "settings", "save-settings"):
+        if action in ("settings", "save-settings"):
+            if action == "save-settings":
+                save_settings(db, uid, data)
+            result = {"settings": settings(db, uid)}
+        elif action in ("billing", "recharge"):
+            if action == "recharge":
+                recharge(db, uid, data)
+            result = billing(db, uid)
+        else:
+            result = inbox(db, user, action, data)
         profile = db.execute("SELECT nickname FROM rental_profiles WHERE user_id=?", (uid,)).fetchone()
         result["profile"] = {"nickname": profile[0] if profile else ""}
         return user, result

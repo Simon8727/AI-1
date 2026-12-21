@@ -9,7 +9,8 @@
     ['/console/billing', '费用中心', 'wallet'],
     ['/console/messages', '消息中心', 'bell'],
     ['/console/profile', '个人资料', 'user'],
-    ['/console/security', '账号安全', 'shield']
+    ['/console/security', '账号安全', 'shield'],
+    ['/console/preferences', '通知设置', 'bell']
   ];
   const nodes = [
     ['RTX 4090', 24, 16, 64, '杭州', 2.18, 6],
@@ -713,7 +714,7 @@
     const box=page.closest('.ua');
     const focus=new URLSearchParams(location.hash.split('?')[1]).get('focus');
     let busy=false,revision=0,limit=15;
-    page.innerHTML=`<section class="nc-center"><div class="ua-bar"><h2></h2><button class="ua-btn" data-all>全部标为已读</button></div>
+    page.innerHTML=`<section class="nc-center"><div class="ua-bar"><h2></h2><div class="ua-ops"><a href="#/console/preferences">通知设置</a><button class="ua-btn" data-all>全部标为已读</button></div></div>
       <div class="nc-filters"><select aria-label="消息分类"><option value="">全部消息</option><option value="warning">余额预警</option><option value="usage">实例动态</option><option value="recharge">充值通知</option><option value="system">系统通知</option></select>
       <label><input type="checkbox"> 仅看未读</label></div>${alertBox}<div class="nc-list"></div></section>`;
     const filter=page.querySelector('select'),unread=page.querySelector('input'),all=page.querySelector('[data-all]');
@@ -1209,6 +1210,191 @@
     };
   }
 
+  function personalCenter(page,state,path) {
+    const {user,profile,settings}=state;
+    const nickname=profile.nickname||user.username.split('@')[0];
+    const verified=user.emailVerified && user.username.includes('@');
+    const mask=email=>email.replace(/^(.).*@/,'$1***@');
+    const status=verified?'邮箱已验证':user.username.includes('@')?'邮箱待验证':'用户名登录';
+    const row=(mark,title,subtitle,control)=>`<div class="pc-row">${icon(mark)}<div><strong>${title}</strong><small>${subtitle}</small></div>${control}</div>`;
+    const result='<div class="pc-result" role="status"></div>';
+    page.classList.add('pc');
+    async function save(form,changes,success) {
+      if (form.inert) return;
+      form.inert=true;
+      form.querySelector('.ua-notice').textContent='';
+      const feedback=form.querySelector('.pc-result');
+      if (feedback) feedback.textContent='';
+      try {
+        const data=await request('save-settings',{...changes,userId:user.id},true);
+        if (!page.isConnected) return;
+        success(data);
+        page.dispatchEvent(new Event('inbox-change'));
+      } catch(err) {report(form,err.message);}
+      finally {form.inert=false;}
+    }
+    if (path==='/console/profile') {
+      page.innerHTML=`<section class="pc-summary">
+        <div class="ua-person"><span class="ua-avatar">${esc(Array.from(nickname)[0].toUpperCase())}</span>
+        <div><h2>${esc(nickname)}</h2><small>${esc(user.username)} · ${status}</small></div></div>
+        <div><small>用户 ID</small><code>${esc(user.id)}</code></div>
+        <div><small>注册时间</small>${dateLabel(user.createdAt)}</div>
+      </section>
+      <div class="pc-grid"><section><div class="ua-bar"><h2>基本资料</h2><small>随账号同步</small></div>
+        <form class="ua-form">
+          <label>昵称<input required maxlength="24" name="nickname" placeholder="输入 1–24 个字符" value="${esc(profile.nickname || '')}"></label>
+          <label>企业或团队（选填）<input name="company" maxlength="40" placeholder="例如：云创实验室" value="${esc(settings.company)}"></label>
+          <label>岗位或身份（选填）<input name="role" maxlength="24" placeholder="例如：算法工程师" value="${esc(settings.role)}"></label>
+          ${alertBox}<button class="ua-btn ua-primary">保存资料</button>${result}
+        </form>
+      </section><section><div class="ua-bar"><h2>账号管理</h2></div>
+        ${row('shield','账号安全',status,'<a href="#/console/security">管理 →</a>')}
+        ${row('clock','登录记录','查看登录设备和时间样例','<a href="#/console/security?tab=history">查看 →</a>')}
+        ${row('bell','消息通知','管理站内消息的接收范围','<a href="#/console/preferences">设置 →</a>')}
+      </section></div>`;
+      const form=page.querySelector('form');
+      form.onsubmit=e=>{
+        e.preventDefault();
+        save(form,Object.fromEntries(new FormData(form)),data=>{
+          personalCenter(page,data,path);
+          const identity=page.closest('.ua').querySelector('.ua-identity');
+          identity.firstElementChild.textContent=Array.from(data.profile.nickname)[0].toUpperCase();
+          identity.lastElementChild.textContent=data.profile.nickname;
+          page.querySelector('.pc-result').textContent='个人资料已保存';
+        });
+      };
+      return;
+    }
+    if (path==='/console/preferences') {
+      const options=[
+        ['warning','alert','余额预警','余额不足一小时用量或已用尽时提醒。关闭后，总览仍显示预警。'],
+        ['usage','server','实例动态','实例开始计费、关机结算或重启时提醒。'],
+        ['recharge','wallet','充值通知','模拟充值到账时提醒。']
+      ];
+      page.innerHTML=`<section><div class="ua-bar"><h2>站内消息</h2><a href="#/console/messages">查看消息 →</a></div>
+        <form>${options.map(([key,mark,title,subtitle])=>row(mark,title,subtitle,
+          `<input type="checkbox" role="switch" aria-label="${title}" name="${key}" ${settings[key]?'checked':''}>`)).join('')}
+          ${row('bell','系统通知','平台使用说明和重要公告。','<small>始终开启</small>')}
+          <div class="pc-foot"><p>设置仅影响站内消息和未读数。关闭后隐藏该类历史消息，重新开启后恢复。不会发送邮件或短信。</p>
+          ${alertBox}<button class="ua-btn ua-primary">保存设置</button>${result}</div>
+        </form></section>`;
+      const form=page.querySelector('form');
+      form.onchange=()=>{form.querySelector('.pc-result').textContent='更改尚未保存';};
+      form.onsubmit=e=>{
+        e.preventDefault();
+        save(form,Object.fromEntries(options.map(([key])=>[key,form.elements[key].checked])),()=>{
+          form.querySelector('.pc-result').textContent='通知设置已保存';
+        });
+      };
+      return;
+    }
+    const history=new URLSearchParams(location.hash.split('?')[1]).get('tab')==='history';
+    page.innerHTML=`<section><nav class="pc-tabs" aria-label="安全设置">
+      <a href="#/console/security" ${history?'':'aria-current="page"'}>安全设置</a>
+      <a href="#/console/security?tab=history" ${history?'aria-current="page"':''}>登录记录</a>
+    </nav><div class="pc-panel"></div></section>`;
+    const panel=page.querySelector('.pc-panel');
+    if (history) {
+      const samples=[
+        ['今天 09:42','Chrome · Windows','南昌','192.0.2.18',true],
+        ['昨天 18:06','Safari · iOS','南昌','198.51.100.21',true],
+        ['前天 12:30','Edge · Windows','杭州','203.0.113.16',false]
+      ];
+      panel.innerHTML=`<div class="pc-history"><div class="ua-bar"><p>模拟记录 · 以下设备、时间和 IP 均为示例，未读取真实登录历史。</p>
+        <select aria-label="登录结果"><option>全部结果</option><option>登录成功</option><option>登录失败</option></select></div>
+        ${samples.map(([at,device,city,ip,ok])=>row('clock',device,at+' · '+city+' · '+ip,
+          `<span class="${ok?'pc-ok':'pc-fail'}">${ok?'登录成功':'登录失败'}</span>`)).join('')}</div>`;
+      const filter=panel.querySelector('select');
+      filter.onchange=()=>panel.querySelectorAll('.pc-row').forEach(el=>{
+        el.hidden=filter.selectedIndex>0 && el.lastElementChild.textContent!==filter.value;
+      });
+      return;
+    }
+    const verify=user.username.includes('@')&&!verified;
+    panel.innerHTML=`<div class="pc-caption">正式账号 · ${esc(mask(user.username))}</div>
+      ${row('mail','登录邮箱',status,verify?'<button class="ua-btn" data-verify>验证邮箱</button>':'<span class="pc-ok">'+(verified?'已绑定':'未绑定')+'</span>')}
+      ${verify?`<form class="ua-form ua-verify" hidden method="post"><p>验证码将发至登录邮箱。验证后可用它找回密码。</p>
+        ${codeFields()}${alertBox}<button class="ua-btn ua-primary" type="submit">确认验证</button></form>`:''}
+      ${row('lock','登录密码','修改后其他设备将退出登录。','<button class="ua-btn" data-real>修改登录密码</button>')}
+      <div class="ua-password" hidden></div>
+      <div class="pc-caption">模拟体验 · 不影响正式登录和密码找回</div>
+      ${row('mail','模拟邮箱',settings.email?esc(mask(settings.email)):'尚未绑定，使用页面内的模拟验证码。',
+        `<button class="ua-btn" data-email>${settings.email?'模拟换绑':'模拟绑定'}</button>`)}
+      ${row('shield','模拟修改密码','使用演示密码练习修改流程，不保存密码。','<button class="ua-btn" data-demo>体验改密</button>')}
+      ${result}<dialog class="ix-dialog ds-dialog"></dialog>`;
+    const real=panel.querySelector('.ua-password');
+    panel.querySelector('[data-real]').onclick=e=>{
+      real.hidden=!real.hidden;
+      real.innerHTML=real.hidden?'':authForm('password');
+      e.currentTarget.textContent=real.hidden?'修改登录密码':'收起';
+      if (!real.hidden) bindAuth(real,'password');
+    };
+    if (verify) {
+      const form=panel.querySelector('.ua-verify');
+      panel.querySelector('[data-verify]').onclick=()=>{form.hidden=!form.hidden;};
+      bindCode(form,'verify',user.username);
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        form.inert=true;
+        try {
+          await request('verify',{code:form.elements.code.value});
+          if (page.isConnected) await mount(page.closest('main'),path);
+        } catch(err) {report(form,err.message);}
+        finally {form.inert=false;}
+      };
+    }
+    const dialog=panel.querySelector('dialog');
+    function demo(email) {
+      const title=email?'模拟绑定邮箱':'模拟修改密码';
+      dialog.setAttribute('aria-label',title);
+      dialog.innerHTML=`<div class="ix-head"><h2>${title}</h2><button aria-label="关闭">${icon('x')}</button></div>
+        <form class="ix-pane" autocomplete="off">
+        ${email?`<p>仅保存模拟地址，不发送邮件，不可用于登录。</p>
+        <label>模拟邮箱地址<input type="email" name="email" maxlength="254" placeholder="demo@example.com" required></label>
+        <div class="ua-code"><label>模拟验证码<input name="code" required pattern="[0-9]{6}" maxlength="6" inputmode="numeric"></label>
+        <button type="button" class="ua-btn">获取模拟码</button></div><small role="status"></small>`:
+        `<p>当前演示密码为 Demo-123456。请勿输入真实密码，输入内容只在本次弹窗中校验。</p>
+        <label>当前演示密码<input name="current" type="password" autocomplete="off" required></label>
+        <label>新演示密码<input name="next" type="password" autocomplete="off" minlength="10" maxlength="128" required></label>
+        <label>确认演示密码<input name="confirm" type="password" autocomplete="off" required></label>`}
+        ${alertBox}<div class="ix-confirm-actions"><button class="ua-btn ua-primary">${email?'确认模拟绑定':'确认模拟修改'}</button></div></form>`;
+      const form=dialog.querySelector('form'),f=form.elements;
+      dialog.querySelector('button').onclick=()=>dialog.close();
+      dialog.onclose=()=>dialog.replaceChildren();
+      let code='';
+      if (email) {
+        const hint=form.querySelector('small');
+        f.email.oninput=()=>{code='';hint.textContent='';f.code.value='';};
+        form.querySelector('[type=button]').onclick=()=>{
+          if (!f.email.reportValidity()) return;
+          code=String(100000+Math.floor(Math.random()*900000));
+          hint.textContent='本次模拟验证码为 '+code;
+        };
+      }
+      form.onsubmit=e=>{
+        e.preventDefault();
+        if (email) {
+          if (!code||code!==f.code.value) return report(form,'模拟验证码不正确，请重新获取。');
+          save(form,{email:f.email.value},data=>{
+            dialog.close();
+            personalCenter(page,data,path);
+            page.querySelector('.pc-result').textContent='模拟邮箱已绑定，登录邮箱保持不变。';
+          });
+        } else {
+          if (f.current.value!=='Demo-123456') return report(form,'当前演示密码错误。');
+          if (f.next.value===f.current.value) return report(form,'新密码不能与当前密码相同。');
+          if (f.next.value!==f.confirm.value) return report(form,'两次输入的演示密码不一致。');
+          dialog.close();
+          panel.querySelector('.pc-result').textContent='模拟改密成功，正式密码保持不变。';
+        }
+      };
+      dialog.showModal();
+    }
+    panel.querySelector('[data-email]').onclick=()=>demo(true);
+    panel.querySelector('[data-demo]').onclick=()=>demo(false);
+  }
+
+
   async function mount(root,path) {
     root.innerHTML = '<div class="ua"><p class="ua-wait">正在检查登录状态…</p></div>';
     const box = root.firstElementChild;
@@ -1231,10 +1417,10 @@
       return;
     }
 
-    const security = path === '/console/security', profile = path === '/console/profile';
+    const personal=['/console/security','/console/profile','/console/preferences'].includes(path);
     let state;
     try {
-      const endpoint={'/console':'dashboard','/console/billing':'billing','/console/messages':'messages'}[path];
+      const endpoint=personal?'settings':{'/console':'dashboard','/console/billing':'billing','/console/messages':'messages'}[path];
       state = endpoint ? await request(endpoint,undefined,true) : await loadWorkspace(user);
       if (state.user.id!==user.id) throw Error('账号已切换');
     }
@@ -1261,8 +1447,8 @@
     </aside>
     <div class="ua-content"><div class="ua-heading"><h1>${routes.find(x=>x[0]===path)[1]}</h1>
       <div class="ua-ops"><button class="ua-btn" id="ua-refresh" title="刷新" aria-label="刷新">${icon('refresh')}</button>
-      ${!security && !profile && path!=='/console/create'?link('/console/create','＋ 创建实例',true):''}</div></div>
-      ${alertBox}${security||profile?'':'<div class="ua-tip">模拟租赁 · 使用共享模拟库存，不占用真实 GPU，不产生真实费用。实例随账号同步。</div>'}
+      ${!personal && path!=='/console/create'?link('/console/create','＋ 创建实例',true):''}</div></div>
+      ${alertBox}${personal?'':'<div class="ua-tip">模拟租赁 · 使用共享模拟库存，不占用真实 GPU，不产生真实费用。实例随账号同步。</div>'}
       <div class="ua-page"></div></div></div>`;
     const fold = box.querySelector('#ua-fold');
     const collapse = value => {
@@ -1297,52 +1483,8 @@
       page.addEventListener('inbox-change',()=>syncBadge(false));
       syncBadge();
     }
-    if (profile) {
-      page.innerHTML = `<section><div class="ua-bar"><h2>账号信息</h2></div>
-        <form class="ua-form"><div class="ua-person">${avatar}<div><strong>${esc(user.username)}</strong>
-        <small>注册于 ${dateLabel(user.createdAt)}</small></div></div>
-        <label>昵称<input name="nickname" maxlength="24" required value="${esc(state.profile.nickname || '')}" placeholder="输入 1–24 个字符"></label>
-        ${alertBox}<button class="ua-btn ua-primary">保存昵称</button>
-        <div class="ua-switch"><a href="#/console/security">前往账号安全 →</a></div></form></section>`;
-      const form=page.querySelector('form');
-      form.onsubmit=async e=>{
-        e.preventDefault();
-        form.inert=true;
-        try {
-          await request('profile',{nickname:form.elements.nickname.value.trim(),userId:user.id});
-          if (!form.isConnected) return;
-          await mount(root,path);
-          const title=root.querySelector('.ua-person small');
-          if (title) title.textContent+=' · 已保存';
-        } catch (err) {report(form,err.message);}
-        finally {form.inert=false;}
-      };
-    } else if (security) {
-      const emailAccount = user.username.includes('@');
-      const verify = emailAccount && user.emailVerified === false;
-      page.innerHTML = `<section><div class="ua-bar"><h2>${esc(user.username)}</h2><span>${emailAccount && user.emailVerified?'邮箱已验证 · ':''}注册渠道 · ${esc(user.channel)}</span></div>
-        ${verify?`<form class="ua-form ua-verify" method="post">
-          <h2>验证邮箱</h2><p>验证后，可用此邮箱找回密码。</p>
-          ${codeFields()}${alertBox}
-          <button class="ua-btn ua-primary" type="submit">确认验证</button>
-        </form>`:''}
-        <div class="ua-password">${authForm('password')}</div></section>`;
-      bindAuth(page.querySelector('.ua-password'),'password');
-      if (verify) {
-        const form = page.querySelector('.ua-verify');
-        bindCode(form, 'verify', user.username);
-        form.onsubmit = async e => {
-          e.preventDefault();
-          const button = form.querySelector('button[type=submit]');
-          if (button.disabled) return;
-          button.disabled = true;
-          try {
-            await request('verify', {code:form.elements.code.value});
-            if (form.isConnected) await mount(root,path);
-          } catch (err) { report(form,err.message); }
-          finally { button.disabled = false; }
-        };
-      }
+    if (personal) {
+      personalCenter(page,state,path);
     } else if (path==='/console/messages') {
       messageCenter(page,user,state);
     } else if (path==='/console/billing') {
