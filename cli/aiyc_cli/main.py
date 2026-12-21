@@ -26,6 +26,10 @@ def _default_output(ctx: click.Context, override: str | None) -> str:
 @click.version_option(__version__, prog_name="aiyc")
 @click.pass_context
 def cli(ctx: click.Context, endpoint: str | None, token: str | None) -> None:
+    if ctx.invoked_subcommand == "agent":
+        if token or endpoint:
+            raise click.UsageError("Agent 使用独立凭据 AIYC_AGENT_KEY，请移除全局 endpoint 和 token 设置")
+        return
     cfg = load_config()
     if endpoint:
         cfg.endpoint = endpoint
@@ -34,6 +38,14 @@ def cli(ctx: click.Context, endpoint: str | None, token: str | None) -> None:
     ctx.ensure_object(dict)
     ctx.obj["cfg"] = cfg
     ctx.obj["client"] = AiycHttpClient(cfg)
+
+
+@cli.command("agent", add_help_option=False, context_settings={"ignore_unknown_options": True})
+@click.argument("args", nargs=-1, type=click.UNPROCESSED)
+def cmd_agent(args: tuple[str, ...]) -> None:
+    """官网 Agent 模拟选卡和部署，使用 aiyc agent --help 查看帮助。"""
+    from .agent import main
+    raise SystemExit(main(args))
 
 
 # ==================== 1. 认证与身份 (login / whoami / health) ====================

@@ -59,6 +59,7 @@ function detail(b){
  return '<section class="section pub-detail"><div class="container"><div class="detail-hero home-tone-'+b.tone+'">'+businessMark(b)+'<div class="grow"><a class="pub-back" href="'+back.href+'">← '+back.name+'</a><h1>'+b.name+'</h1><p>'+b.desc+'</p></div></div><div class="pub-grid">'+cards(b)+'</div></div></section><footer class="pub-end">'+company+'</footer>';
 }
 const accountPages = {
+ '/console/agent':'Agent 算力接入', '/console/keys':'API Key 管理',
  '/login':'登录', '/register':'注册', '/reset':'找回密码', '/console':'用户控制台', '/console/create':'算力市场',
  '/console/instances':'我的实例', '/console/security':'账号安全', '/console/profile':'个人资料', '/console/preferences':'通知设置',
  '/console/images':'镜像中心', '/console/storage':'存储管理', '/console/billing':'费用中心', '/console/messages':'消息中心'
@@ -83,6 +84,7 @@ function render(){
  }
  app.dataset.layout='portal';app.classList.toggle('is-home',isHome);
  app.innerHTML=header(page)+'<main>'+view.html+'</main>';
+ if(isHome && window.AccountUI?.agentEntry) AccountUI.agentEntry(app.querySelector('.v-copy'),true);
  const tools=app.querySelector('.account-links');
  const guest='<a href="#/login">登录</a><a class="join" href="#/register">注册</a>';
  tools.innerHTML=guest;

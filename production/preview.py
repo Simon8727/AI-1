@@ -6,8 +6,11 @@ import account
 
 root = Path(__file__).resolve().parent
 public = {"index.html", "public.js", "public.css", "account.js", "account.css", "ui.js", "voyage.js"}
-assets = {"styles.css", "home.css", "voyage.css", "portal-theme.css", "unified-theme.css",
+assets = {"orbit-agent.svg", "orbit-model.svg", "styles.css", "home.css", "voyage.css", "portal-theme.css", "unified-theme.css",
           "starfield.js", "orbit-compute.svg", "star-mark.svg", "star-sky.webp"}
+
+assets.update(f"voyage/{scene}{suffix}.{ext}" for scene in ("stars", "clouds", "network", "core", "mind")
+              for suffix in ("", "-v") for ext in ("webp", "mp4"))
 
 
 class Preview(account.Handler):

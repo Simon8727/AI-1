@@ -14,6 +14,7 @@ from collections import deque
 from contextlib import closing
 from datetime import datetime, timezone
 from email.message import EmailMessage
+from pathlib import Path
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -36,8 +37,9 @@ codes = {}
 PURPOSES = {"register": "注册账号", "reset": "重置密码", "verify": "验证已有账号邮箱"}
 WORKSPACE_ACTIONS = {"workspace", "profile", "create", "power", "restart", "release", "import",
                      "save-image", "delete-image", "expand", "billing", "recharge",
-                     "dashboard", "messages", "read-message", "badge", "settings", "save-settings"}
-WORKSPACE_READS = {"workspace", "billing", "dashboard", "messages", "badge", "settings"}
+                     "dashboard", "messages", "read-message", "badge", "settings", "save-settings",
+                     "keys", "issue-key", "revoke-key"}
+WORKSPACE_READS = {"workspace", "billing", "dashboard", "messages", "badge", "settings", "keys"}
 # Stable indices match the original browser simulation's GPU and image catalogues.
 HOURLY_CENTS = (218, 198, 480, 860, 1080, 1800)
 CAPACITY = (6, 4, 8, 4, 5, 2)
@@ -63,7 +65,8 @@ def initialize():
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         upgrades = (("rental_profiles", ".before-workspace"), ("instance_boots", ".before-boots"),
                     ("personal_images", ".before-images"), ("billing_orders", ".before-billing"),
-                    ("message_reads", ".before-messages"), ("user_settings", ".before-settings"))
+                    ("message_reads", ".before-messages"), ("user_settings", ".before-settings"),
+                    ("agent_keys", ".before-agent"))
         suffix = next((suffix for table, suffix in upgrades if table not in tables), None)
         if "users" in tables and suffix:
             with closing(sqlite3.connect(DATABASE + suffix)) as backup:
@@ -143,6 +146,18 @@ def initialize():
                 user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
                 company TEXT NOT NULL, role TEXT NOT NULL, mock_email TEXT NOT NULL,
                 usage INTEGER NOT NULL, recharge INTEGER NOT NULL, warning INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS agent_keys (
+                id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+                digest BLOB NOT NULL UNIQUE, prefix TEXT NOT NULL, name TEXT NOT NULL,
+                scope TEXT NOT NULL, hourly_limit INTEGER NOT NULL, created_at TEXT NOT NULL,
+                revoked INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS agent_keys_owner ON agent_keys(user_id,revoked);
+            CREATE TABLE IF NOT EXISTS agent_deployments (
+                instance_id TEXT PRIMARY KEY REFERENCES simulated_instances(id),
+                key_id TEXT REFERENCES agent_keys(id), parameters TEXT NOT NULL,
+                environment TEXT NOT NULL, hourly INTEGER NOT NULL
             );
             COMMIT;
         """)
@@ -448,6 +463,7 @@ def add_instance(db, user, item, request_id, available, migrating=False):
         db.execute("INSERT INTO instance_boots VALUES (?,?)", (iid, created))
     if item.get("personalImageId"):
         db.execute("INSERT INTO instance_images VALUES (?,?)", (iid, item["personalImageId"]))
+    return iid
 
 
 def migrate_instances(db, user, data, available, active):
@@ -651,6 +667,138 @@ def inbox(db, user, action, data):
     return {"summary": bill, "messages": messages[:3] if action == "dashboard" else messages}
 
 
+GPU_CATALOG = (("RTX 4090", 24, "杭州"), ("RTX 4090D", 24, "北京"), ("L40S", 48, "深圳"),
+               ("RTX PRO 6000", 96, "杭州"), ("A100 SXM", 80, "北京"), ("H100 SXM", 80, "深圳"))
+TASK_IMAGES = {
+    "train": (4, "PyTorch 2.6.0 · Python 3.12 · CUDA 12.6"),
+    "inference": (0, "PyTorch 2.4.1 · Python 3.11 · CUDA 12.4"),
+    "image": (1, "ComfyUI FLUX.1 · Python 3.11 · CUDA 12.4"),
+    "finetune": (7, "LLaMA-Factory 0.9.3 · Python 3.12 · CUDA 12.6"),
+}
+
+
+def recommend(data, available):
+    task = data.get("task")
+    if not isinstance(task, str) or task not in TASK_IMAGES:
+        raise Failure(400, "请选择训练、推理、图像生成或微调")
+    for field, options in (("vram", range(1, 1025)), ("budget", range(1, 1000001)), ("count", (1, 2, 4))):
+        if type(data.get(field)) is not int or data[field] not in options:
+            raise Failure(400, "请检查显存、预算和卡数")
+    image, environment = TASK_IMAGES[task]
+    count = data["count"]
+    plans = []
+    for node, (gpu, vram, region) in enumerate(GPU_CATALOG):
+        hourly = HOURLY_CENTS[node] * count
+        if vram < data["vram"] or available[node] < count or hourly > data["budget"]:
+            continue
+        plans.append(dict(node=node, gpu=gpu, vram=vram, region=region, count=count, hourly=hourly,
+                          available=available[node], image=image, environment=environment,
+                          reason=f"单卡显存余量 {vram - data['vram']} GB，{count} 卡总价在预算内"))
+    return sorted(plans, key=lambda plan: plan["hourly"])
+
+
+def deployments(db, uid, key_id=None, iid=None):
+    rows = db.execute("""SELECT i.id,i.name,i.node,i.gpu_count,i.running,d.environment,d.hourly
+                         FROM agent_deployments d JOIN simulated_instances i ON i.id=d.instance_id
+                         WHERE i.user_id=? AND (? IS NULL OR d.key_id=?)
+                           AND ((? IS NULL AND i.released_at IS NULL) OR i.id=?)
+                         ORDER BY i.rowid DESC""", (uid, key_id, key_id, iid, iid))
+    return [dict(id=ident, name=name, gpu=gpu, environment=env, hourly=hourly, on=bool(running),
+                 steps=[f"模拟分配 {gpu} × {count}", "模拟挂载 100 GB 数据盘",
+                        f"模拟加载 {env}", "模拟环境自检通过"])
+            for ident, name, node, count, running, env, hourly in rows
+            for gpu in [GPU_CATALOG[node][0]]]
+
+
+def manage_keys(db, uid, action, data):
+    result = {}
+    if action == "issue-key":
+        name = checked_name(data.get("name"), 32)
+        scope, limit = data.get("scope"), data.get("limit")
+        if scope not in ("read", "deploy") or type(limit) is not int or not (1 if scope == "deploy" else 0) <= limit <= 1000000:
+            raise Failure(400, "请选择有效权限及每小时额度")
+        if db.execute("SELECT COUNT(*) FROM agent_keys WHERE user_id=? AND revoked=0", (uid,)).fetchone()[0] >= 20:
+            raise Failure(409, "最多保留 20 个有效密钥")
+        secret = "aiyc_sim_" + secrets.token_urlsafe(32)
+        db.execute("""INSERT INTO agent_keys(id,user_id,digest,prefix,name,scope,hourly_limit,created_at)
+                      VALUES (?,?,?,?,?,?,?,?)""", (secrets.token_hex(16), uid, digest(secret), secret[:16],
+                                                     name, scope, limit, datetime.now(timezone.utc).isoformat()))
+        result["secret"] = secret
+    elif action == "revoke-key":
+        ident = data.get("id")
+        if not isinstance(ident, str) or not db.execute(
+                "UPDATE agent_keys SET revoked=1 WHERE id=? AND user_id=?", (ident, uid)).rowcount:
+            raise Failure(404, "密钥不存在")
+    keys = db.execute("""SELECT id,name,prefix,scope,hourly_limit AS 'limit',created_at AS createdAt,revoked
+                         FROM agent_keys WHERE user_id=? ORDER BY rowid DESC""", (uid,))
+    profile = db.execute("SELECT nickname FROM rental_profiles WHERE user_id=?", (uid,)).fetchone()
+    result.update(keys=[dict(k, revoked=bool(k["revoked"])) for k in keys],
+                  profile={"nickname": profile[0] if profile else ""}, deployments=deployments(db, uid))
+    return result
+
+
+def agent_action(db, action, data, authorization, sid):
+    # A single transaction protects revocation, rate caps, inventory and request replay.
+    db.execute("BEGIN IMMEDIATE" if action == "deploy" else "BEGIN")
+    if action == "recommend":
+        return {"plans": recommend(data, available_cards(db))}
+    key_id = None
+    if authorization is not None or action == "deployments":
+        match = re.fullmatch(r"Bearer (aiyc_sim_[A-Za-z0-9_-]{43})", authorization or "")
+        user = match and db.execute("""SELECT u.id,u.channel,k.id AS key_id,k.scope,k.hourly_limit
+                                       FROM agent_keys k JOIN users u ON k.user_id=u.id
+                                       WHERE k.digest=? AND k.revoked=0""", (digest(match[1]),)).fetchone()
+        if not user:
+            raise Failure(401, "密钥无效或已撤销")
+        key_id = user["key_id"]
+        if action == "deployments":
+            return {"deployments": deployments(db, user["id"], key_id)}
+        if user["scope"] != "deploy":
+            raise Failure(403, "只读密钥不能部署实例")
+    else:
+        user, _ = authenticate(db, "me", {}, sid)
+        if not user:
+            raise Failure(401, "请登录或提供密钥")
+        if data.get("userId") != user["id"]:
+            raise Failure(403, "账号已切换，请刷新页面")
+    uid = user["id"]
+    if data.get("confirm") is not True:
+        raise Failure(403, "请先确认模拟部署计划")
+    rid, node = data.get("requestId"), data.get("node")
+    if not isinstance(rid, str) or not re.fullmatch("[0-9a-f]{32}", rid) or type(node) is not int or node not in range(len(CAPACITY)):
+        raise Failure(400, "部署请求编号或节点无效")
+    available = available_cards(db)
+    plans = recommend(data, available)
+    params = json.dumps([data[k] for k in ("task", "vram", "budget", "count", "node")])
+    request_id = "agent:" + rid
+    prior = db.execute("""SELECT i.id,d.key_id,d.parameters FROM simulated_instances i
+                          JOIN agent_deployments d ON i.id=d.instance_id
+                          WHERE i.user_id=? AND i.request_id=?""", (uid, request_id)).fetchone()
+    if prior:
+        if prior["key_id"] != key_id or prior["parameters"] != params:
+            raise Failure(409, "该请求编号已用于其他部署")
+        iid = prior["id"]
+    else:
+        plan = next((p for p in plans if p["node"] == node), None)
+        if not plan:
+            raise Failure(409, "节点不满足预算、显存或库存要求，请重新推荐")
+        if key_id:
+            used = db.execute("""SELECT COALESCE(SUM(d.hourly),0) FROM agent_deployments d
+                                 JOIN simulated_instances i ON i.id=d.instance_id
+                                 WHERE d.key_id=? AND i.running=1 AND i.released_at IS NULL""", (key_id,)).fetchone()[0]
+            if used + plan["hourly"] > user["hourly_limit"]:
+                raise Failure(403, "已超出密钥的运行实例合计小时额度")
+        if db.execute("SELECT COUNT(*) FROM simulated_instances WHERE user_id=? AND released_at IS NULL",
+                      (uid,)).fetchone()[0] >= INSTANCE_LIMIT:
+            raise Failure(409, "最多保留 100 个模拟实例")
+        item = dict(node=node, image=plan["image"], count=plan["count"], disk=100,
+                    name=f"agent-{data['task']}-{rid[:6]}")
+        iid = add_instance(db, user, item, request_id, available)
+        db.execute("INSERT INTO agent_deployments VALUES (?,?,?,?,?)",
+                   (iid, key_id, params, plan["environment"], plan["hourly"]))
+    return {"deployment": deployments(db, uid, key_id, iid)[0]}
+
+
 def workspace(db, action, data, sid):
     # Serialize inventory checks with writes, including simultaneous power-on requests.
     db.execute("BEGIN" if action in WORKSPACE_READS else "BEGIN IMMEDIATE")
@@ -660,6 +808,8 @@ def workspace(db, action, data, sid):
     uid = user["id"]
     if action not in WORKSPACE_READS and data.get("userId") != uid:
         raise Failure(403, "账号已切换，请刷新页面")
+    if action in ("keys", "issue-key", "revoke-key"):
+        return user, manage_keys(db, uid, action, data)
     if action == "badge":
         return user, inbox(db, user, action, data)
     if action in ("billing", "recharge", "messages", "read-message", "settings", "save-settings"):
@@ -777,6 +927,18 @@ def workspace(db, action, data, sid):
 
 
 
+# SSH publishes a single backend file. bundle_account.py embeds these two public files.
+AGENT_ASSETS = {}
+
+
+def agent_assets():
+    if AGENT_ASSETS:
+        return AGENT_ASSETS
+    here = Path(__file__).resolve().parent
+    return {"agent.md": (here / "agent.md").read_bytes(),
+            "aiyc.py": (here.parent / "cli/aiyc_cli/agent.py").read_bytes()}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # nginx records requests; never log payloads or session tokens here.
@@ -794,8 +956,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(content)
 
-    def read_json(self):
-        if self.headers.get("Origin") != ORIGIN:
+    def read_json(self, require_origin=True):
+        if require_origin and self.headers.get("Origin") != ORIGIN:
             raise Failure(403, "请求来源无效")
         if self.headers.get_content_type() != "application/json":
             raise Failure(415, "请使用 JSON")
@@ -810,13 +972,15 @@ class Handler(BaseHTTPRequestHandler):
     def dispatch(self):
         action = self.path.partition("?")[0].removeprefix(PREFIX)
         if not self.path.startswith(PREFIX) or action not in WORKSPACE_ACTIONS.union({
-                "me", "health", "register", "login", "password", "logout", "code", "verify", "reset"}):
+                "me", "health", "register", "login", "password", "logout", "code", "verify", "reset",
+                "recommend", "deploy", "deployments"}):
             raise Failure(404, "接口不存在")
-        if (self.command == "GET") != (action in WORKSPACE_READS or action in ("me", "health")):
+        if (self.command == "GET") != (action in WORKSPACE_READS or action in ("me", "health", "deployments")):
             raise Failure(405, "请求方式错误")
         data = {}
+        authorization = self.headers.get("Authorization")
         if self.command == "POST":
-            data = self.read_json()
+            data = self.read_json(action != "recommend" and not (action == "deploy" and authorization is not None))
             ip = self.headers.get("X-Real-IP", self.client_address[0])
             throttle((action + "-ip", ip), 10 if action in ("register", "code", "reset") else 40)
         with closing(sqlite3.connect(DATABASE, timeout=5)) as db, db:
@@ -827,6 +991,8 @@ class Handler(BaseHTTPRequestHandler):
             extra = {}
             token = None
             sid = session_digest(self.headers)
+            if action in ("recommend", "deploy", "deployments"):
+                return agent_action(db, action, data, authorization, sid), None
             if action in WORKSPACE_ACTIONS:
                 user, extra = workspace(db, action, data, sid)
             else:
@@ -837,6 +1003,20 @@ class Handler(BaseHTTPRequestHandler):
             "createdAt": user["created_at"], "emailVerified": email_verified}}, token
 
     def do_GET(self):
+        path = self.path.partition("?")[0]
+        if self.command == "GET" and path in (PREFIX + "agent.md", PREFIX + "aiyc.py"):
+            name = path[len(PREFIX):]
+            content = agent_assets()[name]
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-cache")
+            if name == "aiyc.py":
+                self.send_header("Content-Disposition", 'attachment; filename="aiyc.py"')
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+            return
         try:
             response, token = self.dispatch()
         except Failure as exc:

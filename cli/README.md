@@ -1,5 +1,11 @@
 # `aiyc` CLI — 智算云创AICloud 官方命令行工具
 
+## 官网 Agent 模拟模式
+
+在 [接入中心](https://zjyccloud.com/#/console/agent) 查看 [agent.md](https://zjyccloud.com/account-api/agent.md) 和下载独立脚本。安装本仓库 CLI 后，使用 `aiyc agent recommend --project . --budget 5` 或 `aiyc agent --help`。推荐只发送任务、卡数、单卡显存和预算。模拟部署需单独申请 Agent 密钥并确认，使用交互隐藏输入或本机安全环境中的 `AIYC_AGENT_KEY`。该模式独立于下方开发后端的 PAT。
+
+## 本地开发后端
+
 `aiyc` 直接复用阶段 2 统一后端 `/api/v1/*` 与 Personal Access Token（PAT），让开发者、自动化 CI/CD 脚本与 AI Agent 可以通过命令行完成 GPU 算力选配、开机、WebSocket 远程执行、SSH 直连、镜像快照、钱包查询与释放全生命周期操作。
 
 ## 1. 本地安装（可编辑模式）

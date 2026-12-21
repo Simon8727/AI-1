@@ -3,6 +3,8 @@
   const routes = [
     ['/console', '控制台总览', 'gauge'],
     ['/console/create', '算力市场', 'cpu'],
+    ['/console/agent', 'Agent 算力接入', 'terminal'],
+    ['/console/keys', 'API Key 管理', 'lock'],
     ['/console/instances', '我的实例', 'server'],
     ['/console/images', '镜像中心', 'layers'],
     ['/console/storage', '存储管理', 'database'],
@@ -1019,6 +1021,7 @@
         '<div class="ua-empty"><h3>没有符合条件的主机</h3><p>试试其他地区、型号或卡数。</p><button class="ua-btn" data-reset>清空筛选</button></div>'}
       </section>`;
 
+      agentEntry(page);
       page.querySelectorAll('[data-filter]').forEach(button => button.onclick = () => {
         const {filter,value} = button.dataset;
         filters[filter] = value!=='全部' && (filter==='ram'||filter==='count') ? Number(value) : value;
@@ -1395,6 +1398,187 @@
   }
 
 
+  const agentPrompt='请阅读 https://zjyccloud.com/account-api/agent.md，在本地分析我的项目和依赖，先问清预算，推荐合适的 GPU 和镜像并说明每小时费用。不要上传源码或密钥，等我确认具体方案后再模拟创建实例、部署环境并核对结果。';
+  async function copyAgent(button,value) {
+    const original=button.textContent;
+    try {
+      await navigator.clipboard.writeText(value);
+      button.textContent='已复制';
+      setTimeout(()=>{if(button.isConnected)button.textContent=original;},2000);
+    } catch {
+      const area=document.createElement('textarea');
+      area.readOnly=true;
+      area.value=value;
+      area.setAttribute('aria-label','请选择并手动复制');
+      button.after(area);
+      area.select();
+      area.onblur=()=>area.remove();
+    }
+  }
+  function agentEntry(root,home=false) {
+    const entry=document.createElement('div');
+    entry.className=home?'ag-home':'ag-market';
+    entry.innerHTML=`<a href="#/console/agent">${icon('terminal')}<span>AI Agent 算力接入<small>将指令发给 Agent，按项目选卡</small></span></a><button type="button">复制指令</button>`;
+    entry.querySelector('button').onclick=e=>copyAgent(e.currentTarget,agentPrompt);
+    if(home) root.append(entry);
+    else root.prepend(entry);
+  }
+
+  function keyCenter(page,state) {
+    const userId=state.user.id;
+    page.innerHTML=`<section class="ag"><div class="ua-bar"><h2>API Key 管理</h2><a href="#/console/agent">返回 Agent 接入 →</a></div>
+      <form class="ag-form">
+        <label>密钥名称<input name="label" maxlength="24" placeholder="例如：本地开发" required></label>
+        <label>访问权限<select name="scope"><option value="read">只读</option><option value="deploy">模拟部署</option></select></label>
+        <label>并发上限（元 / 小时）<input name="limit" type="number" min="0.01" step="0.01" max="10000" value="5" disabled required></label>
+        <button class="ua-btn ua-primary">创建密钥</button>
+      </form>
+      <p class="ag-note">只读密钥可查询推荐，不能部署。部署密钥可查询自己创建的实例，新增部署时按运行实例合计小时价限额。撤销不会关闭已有实例。</p>
+      ${alertBox}<div class="ag-keys"></div>
+      <dialog class="ix-dialog ds-dialog" aria-label="保存新密钥"></dialog></section>`;
+    const form=page.querySelector('form'), f=form.elements, list=page.querySelector('.ag-keys'), dialog=page.querySelector('dialog');
+    f.scope.onchange=()=>{f.limit.disabled=f.scope.value==='read';};
+    function render(keys) {
+      list.innerHTML=keys.map(k=>`<div class="pc-row">${icon('lock')}<div><strong>${esc(k.name)}</strong> · <code>${esc(k.prefix)}…</code>
+        <small>${k.scope==='read'?'只读':'模拟部署 · '+money(k.limit)+'/时'} · 创建于 ${dateLabel(k.createdAt)}</small></div>
+        ${k.revoked?'<small>已撤销</small>':`<button data-id="${k.id}">撤销</button>`}</div>`).join('')||'<div class="ua-empty">暂无密钥。网页模拟部署无需创建密钥。</div>';
+    }
+    async function change(action,values) {
+      if (page.inert) return;
+      page.inert=true;
+      page.querySelector('.ua-notice').textContent='';
+      try {
+        const next=await request(action,{userId,...values},true);
+        if (!page.isConnected) return;
+        render(next.keys);
+        if (next.secret) {
+          form.reset();
+          f.scope.onchange();
+          dialog.innerHTML=`<div class="ix-head"><h2>保存新密钥</h2></div><div class="ix-pane">
+            <p>密钥仅显示一次。请保存到本机凭据管理器，不要发给聊天机器人或写入项目文件。</p>
+            <code>${esc(next.secret)}</code><div class="ix-confirm-actions"><button>复制密钥</button><button class="ua-btn ua-primary">我已保存</button></div></div>`;
+          dialog.querySelector('button').onclick=e=>copyAgent(e.currentTarget,dialog.querySelector('code').textContent);
+          dialog.querySelector('button:last-child').onclick=()=>dialog.close();
+          dialog.onclose=()=>dialog.replaceChildren();
+          page.inert=false;
+          dialog.showModal();
+        }
+      } catch(err) {report(page,err.message);}
+      finally {page.inert=false;}
+    }
+    form.onsubmit=e=>{
+      e.preventDefault();
+      change('issue-key',{name:f.label.value.trim(),scope:f.scope.value,limit:f.limit.disabled?0:Math.round(f.limit.valueAsNumber*100)});
+    };
+    list.onclick=e=>{
+      const id=e.target.closest('button')?.dataset.id;
+      if (id && confirm('撤销此密钥后，将无法再用它调用接口。已有模拟实例仍会运行，确定撤销？')) change('revoke-key',{id});
+    };
+    render(state.keys);
+  }
+
+  function agentCenter(page,state) {
+    const login='/login?next=%2Fconsole%2Fagent';
+    const user=state?.user;
+    const steps=d=>`<div class="ag-run"><strong>${esc(d.name)} · ${esc(d.gpu)}</strong> <span>${d.on?'运行中':'已关机'}</span>
+      <small>${esc(d.environment)} · ${money(d.hourly)}/时</small>
+      <ol>${d.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></div>`;
+    page.innerHTML=`<div class="ag">
+      <section class="ag-lead">
+        <div><h2>把这段指令发给你的 Agent</h2><button class="ua-btn ua-primary" data-copy>复制指令</button></div>
+        <p>${agentPrompt}</p>
+        <nav><a href="/account-api/agent.md" target="_blank" rel="noopener">agent.md ↗</a>
+          <a href="/account-api/aiyc.py" download="aiyc.py">下载 CLI</a>
+          <a href="#/console/keys">API Key 管理 →</a></nav>
+        <details><summary>使用 Python CLI</summary><p>下载 aiyc.py，检查脚本后，使用 Python 3.10+ 运行，将下方的点替换为项目目录。推荐无需授权，部署时通过本机隐藏输入提供密钥。</p>
+          <code>python aiyc.py recommend --project . --vram 24 --budget 5</code></details>
+      </section>
+      <section><div class="ua-bar"><h2>智能选卡 <small>按显存、余卡和预算匹配</small></h2></div>
+        <form class="ag-form">
+          <label>任务类型<select name="task"><option value="inference">模型推理</option><option value="train">模型训练</option><option value="image">图像生成</option><option value="finetune">模型微调</option></select></label>
+          <label>单卡最低显存（GB）<input name="vram" type="number" min="1" max="1024" required value="24"></label>
+          <label>GPU 数量<select name="count"><option>1</option><option>2</option><option>4</option></select></label>
+          <label>总预算（元 / 小时）<input name="budget" type="number" step="0.01" min="0.01" max="10000" required value="5"></label>
+          <button class="ua-btn ua-primary">推荐方案</button>
+        </form>
+        ${alertBox}<div class="ag-plans" aria-live="polite"></div>
+      </section>
+      <section><div class="ua-bar"><h2>模拟部署记录</h2>${user?link('/console/instances','管理实例'):link(login,'登录查看')}</div>
+        <div class="ag-log">${state?.deployments.map(steps).join('')||'<p class="ag-note">确认方案后创建模拟实例，按镜像演示环境配置和检查。不会执行代码或产生真实费用。</p>'}</div>
+      </section></div>`;
+    const form=page.querySelector('form'),f=form.elements,plans=page.querySelector('.ag-plans');
+    const log=page.querySelector('.ag-log');
+    // Carry only non-sensitive form values across the same-tab sign-in.
+    let preferred=null;
+    try {
+      const pending=JSON.parse(sessionStorage.getItem('aiyc:agent-plan'));
+      sessionStorage.removeItem('aiyc:agent-plan');
+      if (user && pending && Date.now()-pending.at<900000) {
+        f.task.value=pending.task;
+        f.vram.value=pending.vram;
+        f.count.value=pending.count;
+        f.budget.value=pending.budget/100;
+        preferred=pending.node;
+      }
+    } catch { /* The form is usable without storage. */ }
+    async function call(route,data) {
+      const response=await fetch('/account-api/'+route,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(data),signal:AbortSignal.timeout(15000)});
+      const result=await response.json();
+      if (!response.ok) throw Error(result.error||'暂时无法完成请求');
+      return result;
+    }
+    page.querySelector('[data-copy]').onclick=e=>copyAgent(e.currentTarget,agentPrompt);
+    form.oninput=()=>{plans.replaceChildren();};
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      const spec={task:f.task.value,vram:f.vram.valueAsNumber,count:Number(f.count.value),budget:Math.round(f.budget.valueAsNumber*100)};
+      form.inert=true;
+      plans.textContent='正在查询模拟库存…';
+      page.querySelector('.ua-notice').textContent='';
+      try {
+        const data=await call('recommend',spec);
+        const chosen=preferred;
+        preferred=null;
+        plans.innerHTML=data.plans.map((p,i)=>`<div class="ag-plan">
+          <div><strong>${esc(p.gpu)} × ${p.count}</strong> ${chosen===p.node?'<span class="pc-ok">上次选择</span>':i===0?'<span class="pc-ok">最低总价</span>':''}<small>${esc(p.region)} · 单卡 ${p.vram} GB · 空闲 ${p.available} 张</small></div>
+          <div>${esc(p.environment)}<small>${esc(p.reason)}</small></div>
+          <b>${money(p.hourly)} / 时</b>${user?`<button class="ua-btn" data-choose="${i}">模拟部署</button>`:link(login,'登录后部署')}</div>`).join('')||'<div class="ua-empty">没有符合预算和显存要求的空闲主机。请调整预算、卡数或显存后重试。</div>';
+        if (chosen!==null && !data.plans.some(p=>p.node===chosen)) {
+          report(page,'先前选择的主机已不可用，请重新选卡。');
+        }
+        plans.querySelectorAll('a').forEach((a,i)=>{
+          a.onclick=()=>{
+            try {
+              sessionStorage.setItem('aiyc:agent-plan',JSON.stringify({...spec,node:data.plans[i].node,at:Date.now()}));
+            } catch { /* Sign-in can continue without a saved choice. */ }
+          };
+        });
+        plans.querySelectorAll('button').forEach(b=>{
+          const p=data.plans[+b.dataset.choose],requestId=crypto.randomUUID().replaceAll('-','');
+          b.onclick=async()=>{
+            if (!confirm(`确认创建并开机？\n${p.gpu} × ${p.count} · ${p.environment}\n模拟费用 ${money(p.hourly)}/小时，关机前持续模拟计费。不会执行真实部署。`)) return;
+            page.inert=true;
+            page.querySelector('.ua-notice').textContent='';
+            try {
+              const res=await call('deploy',{...spec,userId:user.id,node:p.node,confirm:true,requestId});
+              if (!page.isConnected) return;
+              plans.textContent='环境模拟部署完成，可在「我的实例」查看或关机。';
+              log.insertAdjacentHTML('afterbegin',steps(res.deployment));
+              log.querySelector('p')?.remove();
+              log.scrollIntoView({block:'nearest'});
+              page.dispatchEvent(new Event('inbox-change'));
+            } catch(err) {report(page,err.message);}
+            finally {page.inert=false;}
+          };
+        });
+      } catch(err) {plans.textContent='';report(page,err.message);}
+      finally {form.inert=false;}
+    };
+    form.requestSubmit();
+  }
+
+
   async function mount(root,path) {
     root.innerHTML = '<div class="ua"><p class="ua-wait">正在检查登录状态…</p></div>';
     const box = root.firstElementChild;
@@ -1409,6 +1593,14 @@
     const auth = ['/register','/login','/reset'].includes(path);
     const requested = auth ? new URLSearchParams(location.hash.split('?')[1]).get('next') : path;
     const next = routes.some(([route])=>route===requested) ? requested : '/console';
+    if (!user && path==='/console/agent') {
+      box.classList.add('ua-desk');
+      box.innerHTML=`<div class="ag-guest"><div class="ua-heading"><a href="#/"><img src="assets/star-mark.svg" alt="" width="25">智算云创 AICloud</a>
+        ${link('/login?next=%2Fconsole%2Fagent','登录',true)}</div><h1>Agent 算力接入</h1>
+        <div class="ua-tip">模拟体验 · 无需登录即可选卡。登录后可以创建模拟实例，不会产生真实费用。</div><div class="ua-page"></div></div>`;
+      agentCenter(box.querySelector('.ua-page'));
+      return;
+    }
     if (!user && !auth) { location.replace('#/login?next='+encodeURIComponent(next)); return; }
     if (auth && user) { location.replace('#'+next); return; }
     if (auth) {
@@ -1420,7 +1612,7 @@
     const personal=['/console/security','/console/profile','/console/preferences'].includes(path);
     let state;
     try {
-      const endpoint=personal?'settings':{'/console':'dashboard','/console/billing':'billing','/console/messages':'messages'}[path];
+      const endpoint=personal?'settings':{'/console/agent':'keys','/console/keys':'keys','/console':'dashboard','/console/billing':'billing','/console/messages':'messages'}[path];
       state = endpoint ? await request(endpoint,undefined,true) : await loadWorkspace(user);
       if (state.user.id!==user.id) throw Error('账号已切换');
     }
@@ -1483,7 +1675,11 @@
       page.addEventListener('inbox-change',()=>syncBadge(false));
       syncBadge();
     }
-    if (personal) {
+    if (path==='/console/agent') {
+      agentCenter(page,state);
+    } else if (path==='/console/keys') {
+      keyCenter(page,state);
+    } else if (personal) {
       personalCenter(page,state,path);
     } else if (path==='/console/messages') {
       messageCenter(page,user,state);
@@ -1500,5 +1696,5 @@
       catch (err) { report(box,err.message); }
     };
   }
-  window.AccountUI = {mount,session};
+  window.AccountUI = {mount,session,agentEntry};
 })();
