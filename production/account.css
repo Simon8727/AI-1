@@ -288,3 +288,105 @@
  .gc-version select,.gc-name input {flex-basis:100%;margin-left:0;font-size:13px}
  .gc-line b {min-width:100%}
 }
+
+.ix-bar,.ix-head,.ix-actions,.ix-tools,.ix-power,.ix-filters,.ix-command,.ix-book>div,.ix-confirm-actions {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.ix-bar,.ix-actions,.ix-command {justify-content:space-between}
+.ix-bar {padding:14px 22px}
+.ix-bar label {display:flex;align-items:center;position:relative;max-width:100%;color:#72829a}
+.ix-bar label svg {position:absolute;left:11px;pointer-events:none}
+.ua .ix-bar input {padding-left:37px;width:255px;max-width:100%;font-size:13px}
+.ix-filters {gap:6px}
+.ix-filters button {padding:7px 12px;border-radius:6px;color:#50627e}
+.ix-filters b {font-size:12px;margin-left:3px}
+.ix-filters button[aria-pressed=true] {background:#eaf2ff;color:#175cda;font-weight:600}
+.ix-sync:not(:empty),.ix-list .ua-notice:not(:empty) {padding:10px 22px;margin:0}
+.ix-sync:not(:empty) {background:#f0f7ff;color:#1854a8}
+.ix-list article {padding:20px 22px;border-top:1px solid #e3eaf5}
+.ix-list article+article {border-top:8px solid #f4f7fb}
+.ix-head {gap:12px;overflow-wrap:anywhere}
+.ix-head small {margin:0 0 0 auto}
+.ix-head span[title] {font:12px monospace;color:#637798}
+.ua .ix-name {font-weight:650;font-size:16px;color:#172f50;overflow-wrap:anywhere;text-align:left}
+.ua .ix-name:hover {color:#215ed9}
+.ix-status {display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:550;padding:4px 10px;color:#60728b;background:#eef2f7;border-radius:5px;white-space:nowrap}
+.ix-status::before {content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.ix-on {color:#047a62;background:#e4f9f2}
+.ix-body {display:grid;grid-template-columns:1.25fr 1.35fr 1.15fr .7fr;gap:14px;padding:17px 0;font-variant-numeric:tabular-nums}
+.ix-body>div+div {padding-left:18px;border-left:1px solid #e6ecf5}
+.ix-body small {margin-top:5px}
+.ix-actions {border-top:1px dashed #e1e9f2;padding-top:13px}
+.ix-tools {gap:20px}
+.ix-tools button,.ix-book button,.ix-command button {display:inline-flex;align-items:center;gap:6px}
+.ix-actions button,.ix-tools button {font-size:13px;padding:5px 0}
+.ix-actions button:hover:not(:disabled),.ix-command button:hover {text-decoration:underline}
+.ix-power button {color:#34506e}
+.ix-power [data-action=release] {color:#c43838}
+.ix-tools button:disabled {color:#65758c}
+.ua .ix-dialog {position:fixed;inset:0;margin:auto;padding:0;border:0;border-radius:14px;width:min(820px,94vw);max-height:90dvh;background:white;color:#203453;box-shadow:0 24px 70px #1527473d;overscroll-behavior:contain}
+.ix-dialog::backdrop {background:#11274566}
+.ix-dialog .ix-head {padding:17px 22px;border-bottom:1px solid #e2eaf5}
+.ix-dialog .ix-head h2 {font-size:17px;max-width:76%}
+.ix-head [data-close] {display:flex;margin-left:auto;padding:6px;color:#475c7a}
+.ix-dialog .ix-tools {gap:22px;padding:0 22px;border-bottom:1px solid #e2eaf5}
+.ix-dialog .ix-tools button {color:#51647e;padding:13px 0;border-bottom:2px solid transparent}
+.ix-dialog .ix-tools button[aria-pressed=true] {color:#195fde;border-color:currentColor;font-weight:600}
+.ix-pane {padding:22px;overflow-wrap:anywhere}
+.ix-pane p {margin:8px 0 15px}
+.ix-spec {display:grid;grid-template-columns:1fr 1fr;gap:0 28px;margin:0}
+.ix-spec>div {padding:10px 0;border-bottom:1px solid #eef2f7;min-width:0}
+.ix-spec dt {font-size:12px;color:#647891}
+.ix-spec dd {margin:3px 0 0}
+.ix-command,.ix-book {padding:15px 18px;background:#f3f7fc;border:1px solid #dae5f5;border-radius:9px}
+.ix-book>div {font-weight:600;gap:8px}
+.ix-book button {margin-left:auto}
+.ix-book pre {white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;border-left:3px solid #3771dc;background:white;padding:13px}
+.ix-book pre[role=status] {border-color:#15947f}
+.ua .ix-confirm {width:min(440px,94vw)}
+.ix-confirm-actions {justify-content:flex-end;margin-top:24px}
+.ix-confirm .ua-primary {background:#215ed9}
+.ix-confirm[data-operation=release] .ua-primary {background:#bd3737;border-color:#bd3737}
+@media(max-width:1100px){
+ .ix-body {grid-template-columns:1fr 1fr}
+ .ix-body>div:nth-child(3) {border:none;padding-left:0}
+}
+@media(max-width:740px){
+ .ix-bar,.ix-list article,.ix-pane,.ix-dialog .ix-head {padding:14px}
+ .ix-bar label,.ua .ix-bar input {width:100%}
+ .ix-head {gap:8px}
+ .ix-head small {margin:0}
+ .ix-body {gap:12px 8px;font-size:13px}
+ .ix-body>div+div {padding-left:10px}
+ .ix-actions,.ix-tools {gap:8px}
+ .ix-actions .ix-tools,.ix-dialog .ix-tools {display:grid;grid-template-columns:1fr 1fr;width:100%}
+ .ix-actions .ix-tools button {background:#f3f7fe;justify-content:center;padding:9px 3px;border-radius:6px}
+ .ix-power {margin-left:auto;gap:20px}
+ .ix-power button {padding:7px}
+ .ix-dialog .ix-tools {gap:0 12px;padding:0 14px}
+ .ix-dialog .ix-tools button {padding:9px 0;justify-content:center}
+ .ix-spec {grid-template-columns:1fr}
+ .ix-command,.ix-book {padding:12px}
+ .ix-book button {margin-left:0}
+}
+
+.im-tools,.im-tools>div,.im-title,.im-time {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.im-tools {margin-bottom:14px}
+.im-tools>div small {margin:0}
+.im-tools>div select {font-size:13px;padding:6px 9px}
+.im-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr));gap:12px;max-width:1240px}
+.im-chart {background:#fff;border:1px solid #e2e9f3;padding:13px 18px 11px 14px;border-radius:10px;min-width:0;font-variant-numeric:tabular-nums}
+.im-title {font-weight:550;color:#324466;gap:3px}
+.im-title strong {font-size:20px;color:var(--im-color)}
+.im-title em {font-size:12px;font-style:normal;color:#64758d;font-weight:400}
+.im-plot {display:flex;align-items:stretch;margin:14px 0 8px;height:90px;gap:10px}
+.im-plot>div,.im-time {font-size:11px;color:#6b7e98;line-height:1.2}
+.im-plot>div {width:44px;display:flex;flex-direction:column;justify-content:space-between;align-items:end;margin:-6px 0;white-space:nowrap}
+.im-plot svg {flex:1;min-width:0;height:100%;overflow:visible;color:var(--im-color)}
+.im-time {margin-left:54px}
+.im-idle {color:#667994;padding:30px 15px;background:#f6f9fd;text-align:center;border-radius:8px}
+@media(max-width:600px){
+ .im-tools>div {gap:6px}
+ .im-chart {padding:10px 14px 10px 6px}
+ .im-title {padding-left:7px;font-size:13px}
+ .im-title strong {font-size:17px}
+ .im-plot {height:72px}
+}

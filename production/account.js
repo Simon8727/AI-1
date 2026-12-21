@@ -159,7 +159,7 @@
 
   async function loadWorkspace(user) {
     const state = await request('workspace', undefined, true);
-    if (state.user?.id !== user.id) throw Error('登录账号已变更，请刷新。');
+    if (state.user?.id !== user.id) throw Object.assign(Error('登录账号已变更，请刷新。'),{status:401});
     return state;
   }
 
@@ -195,28 +195,283 @@
     year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false
   });
 
+  function monitorPanel(root, x) {
+    if (!x.on) {
+      root.innerHTML = '<div class="im-idle">实例已关机，暂无监控数据。开机后可查看模拟资源趋势。</div>';
+      return;
+    }
+    const [,vram,,ram] = nodes[x.node];
+    const cards = Array.from({length:x.count}, (_,i)=>i);
+    root.innerHTML = `<div class="im-tools">
+      <div><b>模拟监控</b><small>每 5 秒更新 · <span></span></small></div>
+      <div><select aria-label="监控显卡">
+        ${x.count>1?'<option value="-1">全部 GPU</option>':''}
+        ${cards.map(i=>`<option value="${i}">GPU ${i}</option>`).join('')}
+      </select>
+      <select aria-label="监控时间范围"><option value="60">近 5 分钟</option><option value="180">近 15 分钟</option></select></div>
+    </div><div class="im-grid"></div>`;
+    const [gpu,range] = root.querySelectorAll('select');
+    const grid = root.querySelector('.im-grid');
+    const stamp = root.querySelector('.im-tools span');
+    const clock = t => new Date(t*5000).toTimeString().slice(0,8);
+    const seed = Array.from(x.id).reduce((v,c)=>(v*31+c.charCodeAt(0))>>>0,0);
+    const start = Math.ceil(Date.parse(x.startedAt || x.createdAt)/5000);
+    // Each timestamp maps to the same simulated sample across refreshes and range changes.
+    function sample(t,metric,card) {
+      const phase = t + seed%997 + card*17 + metric*29;
+      const wave = Math.sin(phase/7)*.58 + Math.cos(phase/2)*.24 + Math.sin(phase*2)*.18;
+      return [68,60,35,46][metric] + wave*[28,12,24,9][metric];
+    }
+    function draw() {
+      const end = Math.floor(Date.now()/5000);
+      const first = Math.min(end, Math.max(start, end-Number(range.value)));
+      const selected = gpu.value==='-1' ? cards : [Number(gpu.value)];
+      const labels = [selected.length>1?'GPU 平均利用率':'GPU 利用率','显存占用','CPU 利用率','内存占用'];
+      stamp.textContent = clock(end);
+      grid.innerHTML = labels.map((label,m)=>{
+        const ids = m<2 ? selected : [0];
+        const max = [100, vram*ids.length, 100, ram*x.count][m];
+        const unit = m%2?' GB':'%';
+        const color = ['#2966df','#0b918b','#7557ce','#307fc0'][m];
+        const values = Array.from({length:end-first+1},(_,i)=>
+          ids.reduce((sum,k)=>sum+sample(first+i,m,k),0)/ids.length);
+        const current = values[values.length-1];
+        const points = values.map((v,i)=>`${values.length===1?300:(300*i/(values.length-1)).toFixed(1)},${(100-v).toFixed(1)}`).join(' ');
+        const reading = m%2 ? `${(max*current/100).toFixed(1)} <em>/ ${max} GB</em>` : Math.round(current)+'%';
+        return `<div class="im-chart" style="--im-color:${color}">
+          <div class="im-title">${label}<strong>${reading}</strong></div>
+          <div class="im-plot"><div><span>${max}${unit}</span><span>${max/2}${unit}</span><span>0</span></div>
+            <svg viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M0 0 H300 M0 50 H300 M0 100 H300" stroke="#dce4f0" stroke-dasharray="4 3" fill="none"/>
+              ${values.length>1?`<polygon points="0,100 ${points} 300,100" fill="currentColor" fill-opacity=".08"/>
+              <polyline points="${points}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`:''}
+              <circle cx="300" cy="${100-current}" r="3" fill="currentColor"/>
+            </svg>
+          </div>
+          <div class="im-time"><span>${first===end?'开始采样':clock(first)}</span><span>${clock(end)}</span></div>
+        </div>`;
+      }).join('');
+    }
+    gpu.onchange = range.onchange = draw;
+    draw();
+    const timer = setInterval(()=>{
+      if (!grid.isConnected) clearInterval(timer);
+      else if (!document.hidden) draw();
+    },5000);
+    return () => clearInterval(timer);
+  }
+
+  function instanceManager(page, user, state) {
+    let filter = 'all', activeId = '', tab = '', busy = false, version = 0;
+    const tabs = {detail:'实例详情', monitor:'资源监控', ssh:'SSH 连接', lab:'JupyterLab'};
+    const operations = {start:'开机',stop:'关机',restart:'重启',release:'释放'};
+    const byId = id => state.instances.find(x=>x.id===id);
+    const status = x => `<span class="ix-status ${x.on?'ix-on':''}">${x.on?'运行中':'已关机'}</span>`;
+    function runtime(x) {
+      if (!x.on) return '已停止';
+      if (!x.startedAt) return '暂无记录';
+      const mins = Math.max(0,Math.floor((Date.now()-Date.parse(x.startedAt))/60000));
+      return mins ? (mins>=60?Math.floor(mins/60)+' 小时 ':'')+mins%60+' 分钟' : '不足 1 分钟';
+    }
+    const tools = (x,inner=false) => Object.entries(tabs).map(([key,label])=>
+      `<button data-action="${key}" ${inner?'aria-pressed="'+(key===tab)+'"':''}
+        ${!x.on && ['ssh','lab'].includes(key)?'disabled title="请先开机"':''}>
+        ${icon({detail:'list',monitor:'chart',ssh:'terminal',lab:'book'}[key])}${label}</button>`).join('');
+    page.innerHTML = `<section class="ix-list">
+      <div class="ix-bar"><div class="ix-filters"></div>
+        <label>${icon('search')}<input type="search" aria-label="搜索实例" placeholder="名称、实例 ID 或显卡型号"></label>
+      </div>
+      <div class="ix-sync" role="status"></div>${alertBox}<div class="ix-rows"></div>
+    </section><dialog class="ix-dialog" aria-labelledby="ix-title"></dialog>`;
+    const search = page.querySelector('input'), dialog = page.querySelector('dialog');
+    const rows = page.querySelector('.ix-rows'), sync = page.querySelector('.ix-sync');
+    const notice = page.querySelector('.ua-notice');
+    const filters = page.querySelector('.ix-filters');
+    function draw() {
+      const list = state.instances;
+      const running = list.filter(x=>x.on).length;
+      filters.innerHTML = [['all','全部',list.length],['on','运行中',running],['off','已关机',list.length-running]]
+        .map(([key,title,count])=>`<button data-filter="${key}" aria-pressed="${filter===key}">${title} <b>${count}</b></button>`).join('');
+      const term = search.value.trim().toLowerCase();
+      const shown = list.filter(x=>(filter==='all'||x.on===(filter==='on')) &&
+        [x.name,x.id,nodes[x.node][0]].some(v=>v.toLowerCase().includes(term)));
+      if (!shown.length) {
+        rows.innerHTML = `<div class="ua-empty"><img src="assets/orbit-compute.svg" width="84" alt="">
+          ${list.length?'<h3>没有匹配的实例</h3><button data-filter="all" data-clear>清空筛选</button>':
+          '<h3>还没有模拟实例</h3><p>选一台主机，配置镜像后即可开始体验。</p>'+link('/console/create','前往算力市场',true)}</div>`;
+        return;
+      }
+      rows.innerHTML = shown.map(x=>{
+        const [gpu,ram,cpu,mem,region,rate] = nodes[x.node];
+        return `<article data-id="${x.id}" aria-label="${esc(x.name)}">
+          <div class="ix-head">${status(x)}<button class="ix-name" data-action="detail">${esc(x.name)}</button>
+            <span title="${x.id}">ID ${x.id.slice(0,8)}</span><small>${region} · ${hosts[x.node].code}</small></div>
+          <div class="ix-body">
+            <div><b>${gpu} × ${x.count}</b><small>单卡 ${ram} GB · ${cpu*x.count} 核 · ${mem*x.count} GB 内存</small></div>
+            <div>${images[x.image].split(' · ')[0]}<small>数据盘 ${x.disk} GB · ${environments[x.image][1].split(' · ').pop()}</small></div>
+            <div>${x.on?'运行时长 <span data-clock>'+runtime(x)+'</span>':'已关机'}<small>创建于 ${dateLabel(x.createdAt)}</small></div>
+            <div>¥${(rate*x.count).toFixed(2)} / 时<small>模拟单价</small></div>
+          </div>
+          <div class="ix-actions"><div class="ix-tools">${tools(x)}</div>
+            <div class="ix-power"><button data-action="${x.on?'stop':'start'}">${x.on?'关机':'开机'}</button>
+            ${x.on?'<button data-action="restart">重启</button>':''}<button data-action="release">释放</button></div></div>
+          </article>`;
+      }).join('');
+    }
+    function details(x) {
+      const [gpu,ram,cpu,mem,region,rate] = nodes[x.node], host = hosts[x.node];
+      return `<dl class="ix-spec">${[
+        ['实例 ID',x.id],['主机',region+' · '+host.code],['GPU',gpu+' × '+x.count+'（单卡 '+ram+' GB）'],
+        ['处理器',host.cpu+' · '+cpu*x.count+' 核'],['内存',mem*x.count+' GB'],['网络带宽',host.network],
+        ['系统盘 / 数据盘','30 GB / '+x.disk+' GB'],['镜像',images[x.image]],['创建时间',dateLabel(x.createdAt)],
+        ['本次开机',x.on?(x.startedAt?dateLabel(x.startedAt):'暂无记录'):'已关机'],
+        ['本次运行时长',runtime(x)],['模拟单价','¥'+(rate*x.count).toFixed(2)+' / 小时']
+      ].map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
+    }
+    function connection(x) {
+      const host = 'gpu-'+x.id.slice(0,8)+'.example.invalid';
+      return `<h3>SSH 连接示例</h3><p>仅演示连接格式。此地址不可连接，未分配真实凭证。</p>
+        <div class="ix-command"><code>ssh -p 22022 demo@${host}</code><button data-copy>${icon('copy')}复制示例</button></div>
+        <small role="status"></small><p>真实实例开通后，可在电脑终端使用平台提供的指令和密钥连接。</p>`;
+    }
+    function notebook(x) {
+      return `<h3>JupyterLab 预览</h3><p>模拟笔记本只展示示例结果，不执行代码，也不会访问服务器文件。</p>
+        <div class="ix-book"><div>${icon('book')} gpu-check.ipynb <button class="ua-btn" data-run>${icon('play')}模拟运行</button></div>
+        <pre><code>!nvidia-smi --query-gpu=index,name,memory.total --format=csv</code></pre>
+        <pre role="status" hidden></pre></div><small>运行镜像 · ${images[x.image]}</small>`;
+    }
+    function open(x, action) {
+      tab = action;
+      dialog.dataset.operation = action;
+      activeId = x.id;
+      const op = operations[action];
+      dialog.classList.toggle('ix-confirm',!!op);
+      dialog.innerHTML = `<div class="ix-head"><h2 id="ix-title">${op?'确认'+op:esc(x.name)}</h2>${status(x)}
+        <button data-close aria-label="关闭">${icon('x')}</button></div>
+        ${op?'':'<div class="ix-tools">'+tools(x,true)+'</div>'}<div class="ix-pane"></div>`;
+      const pane = dialog.querySelector('.ix-pane');
+      if (op) {
+        const message = {start:'将重新占用共享模拟库存。',stop:'将归还 GPU，保留实例配置。下次开机需要有足够的空闲卡。',restart:'本次运行时长将重新计算，GPU 仍保留。',release:'所有设备将同步移除该模拟实例，操作无法撤销。'};
+        pane.innerHTML = `<p>确定${op}「${esc(x.name)}」？${message[action]}</p>
+          <div class="ix-confirm-actions"><button data-close>取消</button><button class="ua-btn ua-primary" data-apply>确认${op}</button></div>`;
+      } else if (action==='monitor') monitorPanel(pane,x);
+      else if (action==='detail') pane.innerHTML=details(x);
+      else if (x.on) pane.innerHTML=action==='ssh'?connection(x):notebook(x);
+      if (!dialog.open) dialog.showModal();
+      dialog.scrollTop=0;
+    }
+
+    async function apply(x, action) {
+      busy=true;
+      version++;
+      const op = operations[action];
+      dialog.close();
+      page.inert=true;
+      notice.textContent='';
+      sync.textContent=`正在${op}「${x.name}」…`;
+      const power = action==='start'||action==='stop';
+      try {
+        state=await request(power?'power':action,{userId:user.id,id:x.id,...(power?{on:action==='start'}:{})},true);
+        if (!page.isConnected) return;
+        if (power) filter='all';
+        draw();
+        sync.textContent=`「${x.name}」已${op}`;
+      } catch(err) {
+        sync.textContent='';
+        try { state=await loadWorkspace(user); draw(); } catch {}
+        report(page,err.message);
+      } finally {busy=false;page.inert=false;}
+    }
+    search.oninput=draw;
+    dialog.onclose=()=>{if (!dialog.open) {dialog.replaceChildren();activeId='';}};
+    page.onclick=async e=>{
+      const b=e.target.closest('button');
+      if (!b || busy) return;
+      if (b.dataset.filter) {
+        filter=b.dataset.filter;
+        if (b.hasAttribute('data-clear')) search.value='';
+        draw();
+        return;
+      }
+      if (b.hasAttribute('data-close')) return dialog.close();
+      const x=byId(b.closest('article')?.dataset.id || activeId);
+      if (!x) return;
+      if (b.dataset.action) return open(x,b.dataset.action);
+      if (b.hasAttribute('data-apply')) return apply(x,tab);
+      if (b.hasAttribute('data-copy')) {
+        const msg=dialog.querySelector('[role=status]');
+        try {
+          await navigator.clipboard.writeText(dialog.querySelector('code').textContent);
+          msg.textContent='示例已复制';
+        } catch { msg.textContent='请手动选择上方示例并复制。'; }
+      }
+      if (b.hasAttribute('data-run')) {
+        const output=dialog.querySelector('pre[role=status]'), [gpu,ram]=nodes[x.node];
+        output.hidden=false;
+        output.textContent='模拟输出 · GPU 编号 / 型号 / 显存\n'+Array.from({length:x.count},(_,i)=>`${i}   ${gpu}   ${ram*1024} MiB`).join('\n');
+      }
+    };
+    draw();
+    async function syncStatus() {
+      if (!page.isConnected) return;
+      if (!busy && !document.hidden) {
+        const before=version;
+        try {
+          const next=await loadWorkspace(user);
+          if (!page.isConnected || before!==version) return;
+          if (sync.dataset.stale) {sync.textContent=''; delete sync.dataset.stale;}
+          const previous=byId(activeId);
+          const changed=JSON.stringify(next.instances)!==JSON.stringify(state.instances);
+          state=next;
+          if (changed) {
+            if (dialog.open && JSON.stringify(previous)!==JSON.stringify(byId(activeId))) {
+              dialog.close();
+              sync.textContent='当前实例已在其他页面更新，请重新查看。';
+            }
+            draw();
+          } else {
+            for (const el of rows.querySelectorAll('[data-clock]')) el.textContent=runtime(byId(el.closest('article').dataset.id));
+          }
+        } catch (err) {
+          if (err.status===401 && page.isConnected && before===version) {
+            if (dialog.open) dialog.close();
+            location.reload();
+            return;
+          }
+          if (before===version) {
+            sync.dataset.stale='true';
+            sync.textContent='状态暂未同步，请检查登录和网络后刷新。';
+          }
+        }
+      }
+      if (page.isConnected) setTimeout(syncStatus,15000);
+    }
+    setTimeout(syncStatus,15000);
+  }
+
+
   function simulate(page, user, path, state) {
-    const summary = path === '/console';
+    if (path === '/console/instances') return instanceManager(page,user,state);
     const free = id => state.available[id];
     const renderList = () => {
       const list = state.instances;
       const running = list.filter(x=>x.on);
       const stats = [['全部实例',list.length,'server'],['运行中',running.length,'activity'],
         ['已关机',list.length-running.length,'stop'],['使用中 GPU',running.reduce((n,x)=>n+x.count,0),'cpu']];
-      page.innerHTML = `${summary?`<div class="ua-stats">${stats.map(([title,value,mark])=>`<a href="#/console/instances">${icon(mark)}<span>${title}<strong>${value}</strong></span></a>`).join('')}</div>`:''}
-        <section><div class="ua-bar"><h2>${summary?'最近创建':'全部实例'} <small>${summary? '最多显示 4 台':list.length+' 台'}</small></h2>${summary?'<a href="#/console/instances">查看全部 →</a>':''}</div>
+      page.innerHTML = `<div class="ua-stats">${stats.map(([title,value,mark])=>`<a href="#/console/instances">${icon(mark)}<span>${title}<strong>${value}</strong></span></a>`).join('')}</div>
+        <section><div class="ua-bar"><h2>最近创建 <small>最多显示 4 台</small></h2><a href="#/console/instances">查看全部 →</a></div>
         ${list.length ? `<div class="ua-row ua-labels"><div>实例名称 / 运行镜像</div><div>GPU / 存储</div><div>状态 / 创建时间</div><div>操作</div></div>`+
-          list.slice(0,summary?4:list.length).map((x,i)=>`<div class="ua-row">
+          list.slice(0,4).map((x,i)=>`<div class="ua-row">
           <div><strong>${esc(x.name)}</strong><small>${images[x.image]}</small></div>
           <div>${nodes[x.node][0]} × ${x.count}<small>${nodes[x.node][4]} · 数据盘 ${Number(x.disk)} GB</small></div>
           <div><span class="ua-status ${x.on?'ua-on':''}">● ${x.on?'运行中':'已关机'}</span><small>${dateLabel(x.createdAt)}</small></div>
           <div class="ua-ops"><button data-power="${i}">${x.on?'关机':'开机'}</button><button class="ua-release" data-remove="${i}">释放</button></div>
         </div>`).join('') : `<div class="ua-empty"><img src="assets/orbit-compute.svg" width="86" height="86" alt=""><h3>还没有模拟实例</h3><p>在算力市场选择 GPU 和镜像，创建你的第一台实例。</p>${link('/console/create','前往算力市场',true)}</div>`}</section>${alertBox}
-        ${summary?`<section class="ua-supply"><div class="ua-bar"><h2>算力市场 <small>共享模拟库存</small></h2><a href="#/console/create">全部规格 →</a></div>
+        <section class="ua-supply"><div class="ua-bar"><h2>算力市场 <small>共享模拟库存</small></h2><a href="#/console/create">全部规格 →</a></div>
           <div class="ua-stock">${nodes.map(([name,ram,,,region,price,total],i)=>`<a href="#/console/create?node=${i}">
             <div><strong>${name}</strong><small>${region} · ${ram} GB 显存</small></div>
             <div>${free(i)}/${total} 张空闲<small>¥${price.toFixed(2)} / 时</small></div>
-          </a>`).join('')}</div></section>`:''}`;
+          </a>`).join('')}</div></section>`;
     };
     let busy = false;
     async function save(action, data) {

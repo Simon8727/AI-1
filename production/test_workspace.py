@@ -27,7 +27,7 @@ class Workspace(unittest.TestCase):
         self.owners = {}
 
     def request(self, route, data=None, cookie="", status=200, origin=account.ORIGIN):
-        if cookie and route in ("create", "power", "release", "profile", "import"):
+        if cookie and route in ("create", "power", "restart", "release", "profile", "import"):
             data = {"userId": self.owners[cookie], **data}
         body, new_cookie = self.raw_request(route, data, cookie, status, origin)
         if new_cookie and route in ("register", "login"):
@@ -43,7 +43,7 @@ class Workspace(unittest.TestCase):
 
     def test_auth_required(self):
         for action, data in (("workspace", None), ("create", CREATE), ("power", {}),
-                             ("release", {}), ("profile", {}), ("import", {})):
+                             ("release", {}), ("profile", {}), ("import", {}), ("restart", {})):
             with self.subTest(action=action):
                 self.request(action, data, status=401)
         cookie = self.register()
@@ -100,6 +100,45 @@ class Workspace(unittest.TestCase):
         self.assertEqual(self.workspace(alice)["instances"], [])
         self.assertEqual(self.request("create", CREATE, alice)[0]["instances"], [])
         self.assertEqual(self.workspace(bob)["available"][5], 2)
+
+    def test_boot_and_restart(self):
+        alice, bob = self.register(), self.register("bob@example.com")
+        state, _ = self.request("create", CREATE, alice)
+        instance, = state["instances"]
+        ref = {"id": instance["id"]}
+        self.assertEqual(instance["startedAt"], instance["createdAt"])
+        self.request("restart", ref, bob, 404)
+        self.raw_request("restart", ref, alice, 403)
+        self.assertEqual(state, self.request("power", {**ref, "on": True}, alice)[0])
+        restarted, _ = self.request("restart", ref, alice)
+        first = restarted["instances"][0]["startedAt"]
+        self.assertGreater(first, instance["startedAt"])
+        self.assertEqual(restarted["available"], state["available"])
+        account.initialize()
+        self.assertEqual(restarted, self.workspace(alice))
+        off, _ = self.request("power", {**ref, "on": False}, alice)
+        self.assertIsNone(off["instances"][0]["startedAt"])
+        self.request("restart", ref, alice, 409)
+        self.assertEqual(off, self.workspace(alice))
+        on, _ = self.request("power", {**ref, "on": True}, alice)
+        self.assertGreater(on["instances"][0]["startedAt"], first)
+        self.request("release", ref, alice)
+        self.request("restart", ref, alice, 404)
+        with closing(sqlite3.connect(account.DATABASE)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM instance_boots").fetchone()[0], 0)
+
+    def test_boot_migration(self):
+        cookie = self.register()
+        state, _ = self.request("create", CREATE, cookie)
+        with closing(sqlite3.connect(account.DATABASE)) as db, db:
+            db.execute("DROP TABLE instance_boots")
+        account.initialize()
+        state["instances"][0]["startedAt"] = None
+        self.assertEqual(self.workspace(cookie), state)
+        with closing(sqlite3.connect(account.DATABASE + ".before-boots")) as db:
+            self.assertEqual(db.execute("SELECT id FROM simulated_instances").fetchone()[0],
+                             state["instances"][0]["id"])
+            self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='instance_boots'").fetchone())
 
     def test_concurrent_retries(self):
         cookie = self.register()
@@ -164,6 +203,7 @@ class Workspace(unittest.TestCase):
         self.assertTrue(result["imported"])
         self.assertEqual(len(result["instances"]), 11)
         self.assertEqual(sum(row["on"] for row in result["instances"]), 1)
+        self.assertTrue(all(row["startedAt"] is None for row in result["instances"]))
 
     def test_import_limit(self):
         cookie = self.register()

@@ -34,7 +34,7 @@ CODE_LOCK = threading.Lock()
 CODE_KEY = secrets.token_bytes(32)
 codes = {}
 PURPOSES = {"register": "注册账号", "reset": "重置密码", "verify": "验证已有账号邮箱"}
-WORKSPACE_ACTIONS = {"workspace", "profile", "create", "power", "release", "import"}
+WORKSPACE_ACTIONS = {"workspace", "profile", "create", "power", "restart", "release", "import"}
 # Stable indices match the original browser simulation's GPU and image catalogues.
 CAPACITY = (6, 4, 8, 4, 5, 2)
 IMAGE_IDS = range(8)  # Append only. Stored instances use the index in account.js.
@@ -56,9 +56,10 @@ def login_name(data, action):
 
 def initialize():
     with closing(sqlite3.connect(DATABASE)) as db:
-        if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone()
-                and not db.execute("SELECT 1 FROM sqlite_master WHERE name='rental_profiles'").fetchone()):
-            with closing(sqlite3.connect(DATABASE + ".before-workspace")) as backup:
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "users" in tables and "instance_boots" not in tables:
+            suffix = ".before-workspace" if "rental_profiles" not in tables else ".before-boots"
+            with closing(sqlite3.connect(DATABASE + suffix)) as backup:
                 db.backup(backup)
                 if backup.execute("PRAGMA integrity_check").fetchone() != ("ok",):
                     raise RuntimeError("Database backup check failed")
@@ -98,6 +99,10 @@ def initialize():
             );
             CREATE INDEX IF NOT EXISTS active_gpus ON simulated_instances(node, gpu_count)
                 WHERE running=1 AND released_at IS NULL;
+            CREATE TABLE IF NOT EXISTS instance_boots (
+                instance_id TEXT PRIMARY KEY REFERENCES simulated_instances(id),
+                started_at TEXT NOT NULL
+            );
             COMMIT;
         """)
 
@@ -379,11 +384,15 @@ def add_instance(db, user, item, request_id, available, migrating=False):
         running = False
     if running:
         available[node] -= count
+    iid = secrets.token_hex(16)
+    created = datetime.now(timezone.utc).isoformat()
     db.execute("""INSERT INTO simulated_instances
         (id,user_id,request_id,channel,name,node,image,disk,gpu_count,running,created_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-        (secrets.token_hex(16), user["id"], request_id, user["channel"], item["name"], node,
-         item["image"], item["disk"], count, running, datetime.now(timezone.utc).isoformat()))
+        (iid, user["id"], request_id, user["channel"], item["name"], node,
+         item["image"], item["disk"], count, running, created))
+    if running and not migrating:
+        db.execute("INSERT INTO instance_boots VALUES (?,?)", (iid, created))
 
 
 def migrate_instances(db, user, data, available, active):
@@ -451,7 +460,7 @@ def workspace(db, action, data, sid):
                 if active >= INSTANCE_LIMIT:
                     raise Failure(409, "最多保留 100 个模拟实例")
                 add_instance(db, user, item, request_id, available_cards(db))
-    elif action in ("power", "release"):
+    elif action in ("power", "restart", "release"):
         iid = data.get("id")
         if not isinstance(iid, str):
             raise Failure(400, "实例编号无效")
@@ -459,9 +468,15 @@ def workspace(db, action, data, sid):
                                  WHERE id=? AND user_id=? AND released_at IS NULL""", (iid, uid)).fetchone()
         if not instance:
             raise Failure(404, "实例不存在或已释放")
+        now = datetime.now(timezone.utc).isoformat()
         if action == "release":
+            running = False
             db.execute("UPDATE simulated_instances SET running=0,released_at=? WHERE id=? AND user_id=?",
-                       (datetime.now(timezone.utc).isoformat(), iid, uid))
+                       (now, iid, uid))
+        elif action == "restart":
+            if not instance["running"]:
+                raise Failure(409, "已关机的实例无法重启，请先开机")
+            running = True
         else:
             running = data.get("on")
             if type(running) is not bool:
@@ -469,11 +484,17 @@ def workspace(db, action, data, sid):
             if running and not instance["running"] and available_cards(db)[instance["node"]] < instance["gpu_count"]:
                 raise Failure(409, "该节点空闲卡数不足，请稍后再试")
             db.execute("UPDATE simulated_instances SET running=? WHERE id=? AND user_id=?", (running, iid, uid))
+        if not running:
+            db.execute("DELETE FROM instance_boots WHERE instance_id=?", (iid,))
+        elif action == "restart" or not instance["running"]:
+            db.execute("INSERT OR REPLACE INTO instance_boots VALUES (?,?)", (iid, now))
 
     profile = db.execute("SELECT * FROM rental_profiles WHERE user_id=?", (uid,)).fetchone()
-    rows = db.execute("""SELECT id,name,node,image,disk,gpu_count AS count,running,created_at AS createdAt
-                         FROM simulated_instances WHERE user_id=? AND released_at IS NULL
-                         ORDER BY CASE WHEN request_id LIKE 'legacy:%' THEN rowid ELSE -rowid END""", (uid,))
+    rows = db.execute("""SELECT id,name,node,image,disk,gpu_count AS count,running,created_at AS createdAt,
+                                CASE WHEN running THEN started_at END AS startedAt
+                         FROM simulated_instances AS i LEFT JOIN instance_boots ON instance_id=i.id
+                         WHERE user_id=? AND released_at IS NULL
+                         ORDER BY CASE WHEN request_id LIKE 'legacy:%' THEN i.rowid ELSE -i.rowid END""", (uid,))
     instances = []
     for row in rows:
         entry = dict(row)
