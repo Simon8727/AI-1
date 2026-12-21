@@ -34,7 +34,8 @@ CODE_LOCK = threading.Lock()
 CODE_KEY = secrets.token_bytes(32)
 codes = {}
 PURPOSES = {"register": "注册账号", "reset": "重置密码", "verify": "验证已有账号邮箱"}
-WORKSPACE_ACTIONS = {"workspace", "profile", "create", "power", "restart", "release", "import"}
+WORKSPACE_ACTIONS = {"workspace", "profile", "create", "power", "restart", "release", "import",
+                     "save-image", "delete-image", "expand"}
 # Stable indices match the original browser simulation's GPU and image catalogues.
 CAPACITY = (6, 4, 8, 4, 5, 2)
 IMAGE_IDS = range(8)  # Append only. Stored instances use the index in account.js.
@@ -57,8 +58,10 @@ def login_name(data, action):
 def initialize():
     with closing(sqlite3.connect(DATABASE)) as db:
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if "users" in tables and "instance_boots" not in tables:
-            suffix = ".before-workspace" if "rental_profiles" not in tables else ".before-boots"
+        upgrades = (("rental_profiles", ".before-workspace"), ("instance_boots", ".before-boots"),
+                    ("personal_images", ".before-images"))
+        suffix = next((suffix for table, suffix in upgrades if table not in tables), None)
+        if "users" in tables and suffix:
             with closing(sqlite3.connect(DATABASE + suffix)) as backup:
                 db.backup(backup)
                 if backup.execute("PRAGMA integrity_check").fetchone() != ("ok",):
@@ -102,6 +105,22 @@ def initialize():
             CREATE TABLE IF NOT EXISTS instance_boots (
                 instance_id TEXT PRIMARY KEY REFERENCES simulated_instances(id),
                 started_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS personal_images (
+                id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+                source_id TEXT NOT NULL REFERENCES simulated_instances(id),
+                name TEXT NOT NULL COLLATE NOCASE, description TEXT NOT NULL,
+                created_at TEXT NOT NULL, deleted_at TEXT
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS personal_image_names
+                ON personal_images(user_id,name) WHERE deleted_at IS NULL;
+            CREATE TABLE IF NOT EXISTS instance_images (
+                instance_id TEXT PRIMARY KEY REFERENCES simulated_instances(id),
+                image_id TEXT NOT NULL REFERENCES personal_images(id)
+            );
+            CREATE TABLE IF NOT EXISTS expanded_disks (
+                instance_id TEXT PRIMARY KEY REFERENCES simulated_instances(id),
+                disk INTEGER NOT NULL
             );
             COMMIT;
         """)
@@ -393,6 +412,8 @@ def add_instance(db, user, item, request_id, available, migrating=False):
          item["image"], item["disk"], count, running, created))
     if running and not migrating:
         db.execute("INSERT INTO instance_boots VALUES (?,?)", (iid, created))
+    if item.get("personalImageId"):
+        db.execute("INSERT INTO instance_images VALUES (?,?)", (iid, item["personalImageId"]))
 
 
 def migrate_instances(db, user, data, available, active):
@@ -428,6 +449,49 @@ def migrate_instances(db, user, data, available, active):
     db.execute("UPDATE rental_profiles SET pending='[]', imported=1 WHERE user_id=?", (uid,))
 
 
+def image_or_storage(db, action, uid, data):
+    key = data.get("id")
+    if not isinstance(key, str):
+        raise Failure(400, "编号无效")
+    now = datetime.now(timezone.utc).isoformat()
+    if action == "delete-image":
+        result = db.execute("""UPDATE personal_images SET deleted_at=?
+                               WHERE id=? AND user_id=? AND deleted_at IS NULL""", (now, key, uid))
+        if not result.rowcount:
+            raise Failure(404, "镜像不存在或已删除")
+        return
+    instance = db.execute("""SELECT i.running,COALESCE(d.disk,i.disk) AS disk FROM simulated_instances i
+                             LEFT JOIN expanded_disks d ON d.instance_id=i.id
+                             WHERE i.id=? AND i.user_id=? AND i.released_at IS NULL""", (key, uid)).fetchone()
+    if not instance:
+        raise Failure(404, "实例不存在或已释放")
+    if action == "expand":
+        disk = data.get("disk")
+        if type(disk) is not int or disk not in range(50, 501, 10):
+            raise Failure(400, "数据盘容量须为 50 至 500 GB，按 10 GB 递增")
+        if disk < instance["disk"]:
+            raise Failure(409, "目标容量低于当前容量，请刷新后重试")
+        # Leave the original request immutable for idempotent create retries.
+        if disk > instance["disk"]:
+            db.execute("INSERT OR REPLACE INTO expanded_disks VALUES (?,?)", (key, disk))
+        return
+    if instance["running"]:
+        raise Failure(409, "请先关机再保存镜像")
+    name = checked_name(data.get("name"), 32)
+    description = data.get("description", "")
+    if not isinstance(description, str) or len(description.strip()) > 120:
+        raise Failure(400, "镜像描述最多 120 个字符")
+    count = db.execute("SELECT COUNT(*) FROM personal_images WHERE user_id=? AND deleted_at IS NULL",
+                       (uid,)).fetchone()[0]
+    if count >= 50:
+        raise Failure(409, "最多保留 50 个个人镜像")
+    result = db.execute("""INSERT INTO personal_images(id,user_id,source_id,name,description,created_at)
+                           VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
+                        (secrets.token_hex(16), uid, key, name, description.strip(), now))
+    if not result.rowcount:
+        raise Failure(409, "已存在同名镜像，请更换名称")
+
+
 def workspace(db, action, data, sid):
     # Serialize inventory checks with writes, including simultaneous power-on requests.
     db.execute("BEGIN" if action == "workspace" else "BEGIN IMMEDIATE")
@@ -439,7 +503,9 @@ def workspace(db, action, data, sid):
         raise Failure(403, "账号已切换，请刷新页面")
     if action in ("profile", "import"):
         db.execute("INSERT OR IGNORE INTO rental_profiles(user_id) VALUES (?)", (uid,))
-    if action == "profile":
+    if action in ("save-image", "delete-image", "expand"):
+        image_or_storage(db, action, uid, data)
+    elif action == "profile":
         db.execute("UPDATE rental_profiles SET nickname=? WHERE user_id=?",
                    (checked_name(data.get("nickname"), 24), uid))
     elif action in ("create", "import"):
@@ -449,14 +515,28 @@ def workspace(db, action, data, sid):
             migrate_instances(db, user, data, available_cards(db), active)
         else:
             item = spec(data)
+            image_id = data.get("personalImageId")
+            if image_id is not None and (not isinstance(image_id, str) or not re.fullmatch("[0-9a-f]{32}", image_id)):
+                raise Failure(400, "个人镜像编号无效")
+            item["personalImageId"] = image_id
             request_id = data.get("requestId")
             if not isinstance(request_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{16,64}", request_id):
                 raise Failure(400, "创建请求编号无效")
-            prior = db.execute("""SELECT name,node,image,disk,gpu_count AS count FROM simulated_instances
+            prior = db.execute("""SELECT name,node,image,disk,gpu_count AS count,image_id AS personalImageId
+                                  FROM simulated_instances i LEFT JOIN instance_images ON instance_id=i.id
                                   WHERE user_id=? AND request_id=?""", (uid, request_id)).fetchone()
             if prior and dict(prior) != item:
                 raise Failure(409, "该请求编号已用于其他配置")
             if not prior:
+                if image_id:
+                    source = db.execute("""SELECT i.image FROM personal_images p JOIN simulated_instances i
+                                           ON i.id=p.source_id AND i.user_id=p.user_id
+                                           WHERE p.id=? AND p.user_id=? AND p.deleted_at IS NULL""",
+                                        (image_id, uid)).fetchone()
+                    if not source:
+                        raise Failure(404, "镜像不存在或已删除")
+                    if source["image"] != item["image"]:
+                        raise Failure(400, "运行环境与个人镜像不匹配")
                 if active >= INSTANCE_LIMIT:
                     raise Failure(409, "最多保留 100 个模拟实例")
                 add_instance(db, user, item, request_id, available_cards(db))
@@ -490,10 +570,20 @@ def workspace(db, action, data, sid):
             db.execute("INSERT OR REPLACE INTO instance_boots VALUES (?,?)", (iid, now))
 
     profile = db.execute("SELECT * FROM rental_profiles WHERE user_id=?", (uid,)).fetchone()
-    rows = db.execute("""SELECT id,name,node,image,disk,gpu_count AS count,running,created_at AS createdAt,
+    personal = db.execute("""SELECT p.id,p.name,p.description,i.image,p.source_id AS sourceId,
+                                    i.name AS sourceName,p.created_at AS createdAt
+                             FROM personal_images p JOIN simulated_instances i
+                             ON i.id=p.source_id AND i.user_id=p.user_id
+                             WHERE p.user_id=? AND p.deleted_at IS NULL ORDER BY p.rowid DESC""", (uid,))
+    rows = db.execute("""SELECT i.id,i.name,i.node,i.image,COALESCE(d.disk,i.disk) AS disk,
+                                i.gpu_count AS count,i.running,i.created_at AS createdAt,
+                                p.id AS personalImageId,p.name AS personalImageName,
                                 CASE WHEN running THEN started_at END AS startedAt
-                         FROM simulated_instances AS i LEFT JOIN instance_boots ON instance_id=i.id
-                         WHERE user_id=? AND released_at IS NULL
+                         FROM simulated_instances AS i LEFT JOIN instance_boots b ON b.instance_id=i.id
+                         LEFT JOIN expanded_disks d ON d.instance_id=i.id
+                         LEFT JOIN instance_images m ON m.instance_id=i.id
+                         LEFT JOIN personal_images p ON p.id=m.image_id AND p.user_id=i.user_id
+                         WHERE i.user_id=? AND released_at IS NULL
                          ORDER BY CASE WHEN request_id LIKE 'legacy:%' THEN i.rowid ELSE -i.rowid END""", (uid,))
     instances = []
     for row in rows:
@@ -503,7 +593,8 @@ def workspace(db, action, data, sid):
     return user, {"profile": {"nickname": profile["nickname"] if profile else ""},
                   "imported": bool(profile and profile["imported"]),
                   "importOffset": len(json.loads(profile["pending"])) if profile else 0,
-                  "instances": instances, "available": available_cards(db)}
+                  "instances": instances, "personalImages": [dict(row) for row in personal],
+                  "available": available_cards(db)}
 
 
 

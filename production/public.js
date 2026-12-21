@@ -60,7 +60,8 @@ function detail(b){
 }
 const accountPages = {
  '/login':'登录', '/register':'注册', '/reset':'找回密码', '/console':'用户控制台', '/console/create':'算力市场',
- '/console/instances':'我的实例', '/console/security':'账号安全', '/console/profile':'个人资料'
+ '/console/instances':'我的实例', '/console/security':'账号安全', '/console/profile':'个人资料',
+ '/console/images':'镜像中心', '/console/storage':'存储管理'
 };
 function render(){
  if(unmount)unmount();

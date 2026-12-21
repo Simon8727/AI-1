@@ -4,6 +4,8 @@
     ['/console', '控制台总览', 'gauge'],
     ['/console/create', '算力市场', 'cpu'],
     ['/console/instances', '我的实例', 'server'],
+    ['/console/images', '镜像中心', 'layers'],
+    ['/console/storage', '存储管理', 'database'],
     ['/console/profile', '个人资料', 'user'],
     ['/console/security', '账号安全', 'shield']
   ];
@@ -261,6 +263,215 @@
     return () => clearInterval(timer);
   }
 
+  function imageLabel(x) {
+    return x.personalImageName ? x.personalImageName+' · '+images[x.image] : images[x.image];
+  }
+
+  function imageCenter(page,user,state) {
+    const groups = {base:'基础镜像',community:'社区镜像',personal:'个人镜像'};
+    const requested = new URLSearchParams(location.hash.split('?')[1]).get('tab');
+    const tab = Object.hasOwn(groups,requested) ? requested : 'base';
+    const personal = tab==='personal';
+    const presets = environments.map(([family],image)=>({
+      image, name:family, description:descriptions[family],
+      group:['PyTorch','Ubuntu'].includes(family)?'base':'community'
+    }));
+    page.innerHTML = `<section class="mc-center">
+      <div class="mc-bar">
+        <nav aria-label="镜像分类">${Object.entries(groups).map(([key,label])=>
+          `<a href="#/console/images?tab=${key}" ${key===tab?'aria-current="page"':''}>${label} <span></span></a>`).join('')}</nav>
+        <button class="ua-btn ua-primary" data-save>${icon('save')}保存镜像</button>
+      </div>
+      <div class="mc-search">
+        <label>${icon('search')}<input type="search" aria-label="搜索镜像" placeholder="名称、框架、Python 或 CUDA 版本"></label>
+        <p>${personal?'仅本人可见。保存系统环境时不包含数据盘。':'使用镜像创建实例时，将自动选中对应的运行环境。'}</p>
+      </div>
+      ${alertBox}<div class="mc-result" role="status"></div>
+      <div class="mc-grid"></div>
+    </section>`;
+    const root = page.querySelector('.mc-center');
+    const search = root.querySelector('input');
+    const grid = root.querySelector('.mc-grid');
+    const result = root.querySelector('.mc-result');
+    const items = key => key==='personal' ? state.personalImages : presets.filter(p=>p.group===key);
+    function card(item) {
+      const [family,version] = environments[item.image];
+      const [release,python,cuda] = version.split(' · ');
+      const mark = {PyTorch:'cpu', Ubuntu:'terminal', ComfyUI:'image', 'LLaMA-Factory':'bot'}[family];
+      const query = personal?'personal='+encodeURIComponent(item.id):'image='+item.image;
+      return `<article class="mc-card">
+        <div class="mc-heading"><span data-family="${family}">${icon(personal?'layers':mark)}</span>
+          <div><h3>${personal?esc(item.name):family+' '+release}</h3>
+          <small>${personal?family+' '+release:descriptions[family]}</small></div></div>
+        <div class="mc-versions"><span>${python}</span><span>${cuda}</span></div>
+        ${personal?`<p>${esc(item.description || '暂无描述')}</p>
+          <small>来源实例 · ${esc(item.sourceName)}</small>
+          <small>保存于 ${dateLabel(item.createdAt)}</small>`:''}
+        <div class="mc-actions">
+          ${personal?`<button data-delete="${esc(item.id)}">删除</button>`:''}
+          ${link('/console/create?'+query,'使用镜像 '+icon('arrowRight'))}
+        </div>
+      </article>`;
+    }
+    function draw() {
+      root.querySelectorAll('nav span').forEach((el,i)=>{el.textContent=items(Object.keys(groups)[i]).length;});
+      const terms = search.value.toLowerCase().trim().split(/\s+/);
+      const all = items(tab);
+      const filtered = all.filter(item=>{
+        const text = [item.name,item.description,item.sourceName,...environments[item.image]].join(' ').toLowerCase();
+        return terms.every(term=>text.includes(term));
+      });
+      if (filtered.length) grid.innerHTML = filtered.map(card).join('');
+      else grid.innerHTML = `<div class="mc-empty">${icon('layers')}
+        ${all.length?'<h3>没有匹配的镜像</h3><button data-reset>清空搜索</button>':
+        '<h3>还没有个人镜像</h3><p>将实例关机后，点击「保存镜像」即可复用它的系统环境。</p>'+link('/console/instances','查看我的实例')}</div>`;
+    }
+    search.oninput = draw;
+    root.onclick = async e=>{
+      const button = e.target.closest('button');
+      if (!button) return;
+      if (button.hasAttribute('data-save')) return storageDialog(page,user,state,'save');
+      if (button.hasAttribute('data-reset')) {
+        search.value='';
+        draw();
+        search.focus();
+        return;
+      }
+      const item = state.personalImages.find(x=>x.id===button.dataset.delete);
+      if (!item || !confirm(`删除个人镜像「${item.name}」？已有实例不受影响，删除后无法再使用该镜像创建实例。`)) return;
+      root.inert=true;
+      root.querySelector('.ua-notice').textContent='';
+      result.textContent='';
+      try {
+        state=await request('delete-image',{userId:user.id,id:item.id},true);
+        if (!root.isConnected) return;
+        draw();
+        result.textContent='已删除个人镜像「'+item.name+'」';
+      } catch (err) { report(root,err.message); }
+      finally { root.inert=false; }
+    };
+    draw();
+  }
+
+  function storageDialog(page,user,state,action,target) {
+    const save = action==='save';
+    const dialog = document.createElement('dialog');
+    dialog.className = 'ix-dialog ds-dialog';
+    dialog.setAttribute('aria-labelledby','ds-title');
+    const candidates = target ? [target] : state.instances.filter(x=>!x.on);
+    const heading = save?'保存镜像':'扩容数据盘';
+    page.append(dialog);
+    dialog.onclose = ()=>dialog.remove();
+    dialog.onclick = e=>{
+      e.stopPropagation();
+      if (e.target.closest('[data-dismiss]')) dialog.close();
+    };
+    dialog.innerHTML = `<div class="ix-head"><h2 id="ds-title">${heading}</h2>
+      <button data-dismiss aria-label="关闭">${icon('x')}</button></div>`;
+    if (!candidates.length || (save && target?.on)) {
+      dialog.insertAdjacentHTML('beforeend',`<div class="ix-pane"><p>请先将要保存的模拟实例关机，再保存镜像。</p>${link('/console/instances','前往我的实例',true)}</div>`);
+      dialog.showModal();
+      return;
+    }
+    const source = target ? `<div class="ds-source">${icon('server')}<strong>${esc(target.name)}</strong> · ${nodes[target.node][0]} × ${target.count}</div>` :
+      `<label>来源实例<select name="source">${candidates.map(x=>`<option value="${x.id}">${esc(x.name)} · ${x.id.slice(0,8)}</option>`).join('')}</select></label>`;
+    const min = save?0:target.disk+10;
+    const max = save?0:hosts[target.node].disk;
+    dialog.insertAdjacentHTML('beforeend',`<form class="ix-pane">
+      ${source}
+      ${save ? `<small class="ds-env"></small>
+        <label>镜像名称<input name="title" required maxlength="32" placeholder="例如：图像训练环境 v1"></label>
+        <label>镜像说明（选填）<textarea name="description" maxlength="120" rows="3" placeholder="记录用途或版本，最多 120 字"></textarea></label>
+        <p>仅保存模拟系统环境配置，不包含数据盘文件、密码或实际系统文件。释放来源实例后，个人镜像仍可复用。</p>` :
+        `<label>扩容后总容量（GB）<input type="number" name="capacity" required min="${min}" max="${max}" step="10" value="${min}"></label>
+        <input aria-label="调整容量" type="range" min="${min}" max="${max}" step="10" value="${min}">
+        <div class="ds-range"><span>${min} GB</span><span>${max} GB</span></div>
+        <output aria-live="polite"></output>
+        <p>每次至少增加 10 GB，最高 ${max} GB，暂不支持缩容。只改模拟数据盘容量，系统盘和运行状态保持不变，不扣费。</p>`}
+      ${alertBox}
+      <div class="ix-confirm-actions"><button type="button" data-dismiss>取消</button>
+      <button type="submit" class="ua-btn ua-primary">${save?'保存至个人镜像':'确认扩容'}</button></div>
+    </form>`);
+    const form=dialog.querySelector('form'), fields=form.elements;
+    const chosen=()=>target || candidates.find(x=>x.id===fields.source.value);
+    if (save) {
+      const describe=()=>{form.querySelector('.ds-env').textContent=images[chosen().image];};
+      if (!target) fields.source.onchange=describe;
+      describe();
+    } else {
+      const slider=form.querySelector('[type=range]');
+      const update=()=>{
+        const valid=fields.capacity.validity.valid;
+        if (valid) slider.value=fields.capacity.value;
+        form.querySelector('output').textContent=valid
+          ? `${target.disk} GB → ${slider.value} GB（增加 ${+slider.value-target.disk} GB）`
+          : `请输入 ${min} 至 ${max} 之间的 10 的倍数`;
+      };
+      fields.capacity.oninput=update;
+      slider.oninput=()=>{fields.capacity.value=slider.value;update();};
+      update();
+    }
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if (form.inert) return;
+      const id=chosen().id;
+      const payload=save ? {name:fields.title.value.trim(),description:fields.description.value.trim()}
+        : {disk:fields.capacity.valueAsNumber};
+      if (save && !payload.name) return report(form,'请填写镜像名称。');
+      form.inert=true;
+      dialog.oncancel=event=>event.preventDefault();
+      try {
+        await request(save?'save-image':'expand',{id,userId:user.id,...payload},true);
+        if (!dialog.isConnected) return;
+        dialog.close();
+        const hash='#/console/images?tab=personal';
+        if (save && location.hash!==hash) location.hash=hash;
+        else {
+          const root=page.closest('main');
+          await mount(root,location.hash.slice(1).split('?')[0]);
+          const result=root.querySelector('.ua-content > .ua-notice');
+          if (result) result.textContent=save?'已保存至个人镜像。':`数据盘已扩容至 ${payload.disk} GB。`;
+        }
+      } catch(err) {report(form,err.message);}
+      finally {form.inert=false;dialog.oncancel=null;}
+    };
+    dialog.showModal();
+  }
+
+  function storageCenter(page,user,state) {
+    const list=state.instances;
+    const sum=list.reduce((s,x)=>s+x.disk,0);
+    const available=list.filter(x=>x.disk<hosts[x.node].disk);
+    const stats=[['database','数据盘总容量',sum+' GB'],['server','挂载实例',list.length+' 台'],['layers','可扩容数据盘',available.length+' 块']];
+    page.innerHTML=`<div class="ds-stats">${stats.map(([mark,label,val])=>`<div>${icon(mark)}<div>${label}<strong>${val}</strong></div></div>`).join('')}</div>
+      <section class="ds-disks">
+        <div class="ua-bar"><h2>实例数据盘</h2><input type="search" aria-label="搜索挂载实例" placeholder="搜索实例名称或 ID"></div>
+        <p>每台模拟实例独立挂载一块数据盘。关机后保留，释放实例时同步移除。下方进度表示已分配容量占扩容上限的比例。</p>
+        <div class="ds-rows"></div>
+      </section>`;
+    const rows=page.querySelector('.ds-rows'), input=page.querySelector('input');
+    function render() {
+      const q=input.value.trim().toLowerCase();
+      const shown=list.filter(x=>[x.name,x.id].some(v=>v.toLowerCase().includes(q)));
+      rows.innerHTML=shown.map(x=>{
+        const max=hosts[x.node].disk;
+        return `<div class="ds-row">
+          <div><strong>${esc(x.name)}</strong><small>${nodes[x.node][4]} · ${nodes[x.node][0]} × ${x.count} · ${x.id.slice(0,8)}</small></div>
+          <div><span class="ix-status ${x.on?'ix-on':''}">${x.on?'运行中':'已关机'}</span><small>系统盘 30 GB</small></div>
+          <div><b>${x.disk} GB</b> / ${max} GB<progress aria-label="数据盘容量" value="${x.disk}" max="${max}"></progress></div>
+          <button class="ua-btn" data-disk="${x.id}" ${x.disk>=max?'disabled':''}>${x.disk>=max?'已达上限':'扩容数据盘'}</button>
+        </div>`;
+      }).join('') || `<div class="ua-empty">${list.length?'没有匹配的实例':'<h3>暂无数据盘</h3><p>创建模拟实例后，数据盘会自动挂载。</p>'+link('/console/create','前往算力市场',true)}</div>`;
+    }
+    input.oninput=render;
+    rows.onclick=e=>{
+      const button=e.target.closest('[data-disk]');
+      if (button) storageDialog(page,user,state,'expand',list.find(x=>x.id===button.dataset.disk));
+    };
+    render();
+  }
+
+
   function instanceManager(page, user, state) {
     let filter = 'all', activeId = '', tab = '', busy = false, version = 0;
     const tabs = {detail:'实例详情', monitor:'资源监控', ssh:'SSH 连接', lab:'JupyterLab'};
@@ -308,12 +519,14 @@
             <span title="${x.id}">ID ${x.id.slice(0,8)}</span><small>${region} · ${hosts[x.node].code}</small></div>
           <div class="ix-body">
             <div><b>${gpu} × ${x.count}</b><small>单卡 ${ram} GB · ${cpu*x.count} 核 · ${mem*x.count} GB 内存</small></div>
-            <div>${images[x.image].split(' · ')[0]}<small>数据盘 ${x.disk} GB · ${environments[x.image][1].split(' · ').pop()}</small></div>
+            <div>${esc(x.personalImageName || images[x.image].split(' · ')[0])}<small>数据盘 ${x.disk} GB · ${environments[x.image][1].split(' · ').pop()}</small></div>
             <div>${x.on?'运行时长 <span data-clock>'+runtime(x)+'</span>':'已关机'}<small>创建于 ${dateLabel(x.createdAt)}</small></div>
             <div>¥${(rate*x.count).toFixed(2)} / 时<small>模拟单价</small></div>
           </div>
           <div class="ix-actions"><div class="ix-tools">${tools(x)}</div>
-            <div class="ix-power"><button data-action="${x.on?'stop':'start'}">${x.on?'关机':'开机'}</button>
+            <div class="ix-power"><button data-storage="save" ${x.on?'disabled title="请先关机再保存镜像"':''}>保存镜像</button>
+            <button data-storage="expand" ${x.disk>=hosts[x.node].disk?'disabled title="已达扩容上限"':''}>数据盘扩容</button>
+            <button data-action="${x.on?'stop':'start'}">${x.on?'关机':'开机'}</button>
             ${x.on?'<button data-action="restart">重启</button>':''}<button data-action="release">释放</button></div></div>
           </article>`;
       }).join('');
@@ -323,7 +536,7 @@
       return `<dl class="ix-spec">${[
         ['实例 ID',x.id],['主机',region+' · '+host.code],['GPU',gpu+' × '+x.count+'（单卡 '+ram+' GB）'],
         ['处理器',host.cpu+' · '+cpu*x.count+' 核'],['内存',mem*x.count+' GB'],['网络带宽',host.network],
-        ['系统盘 / 数据盘','30 GB / '+x.disk+' GB'],['镜像',images[x.image]],['创建时间',dateLabel(x.createdAt)],
+        ['系统盘 / 数据盘','30 GB / '+x.disk+' GB'],['镜像',imageLabel(x)],['创建时间',dateLabel(x.createdAt)],
         ['本次开机',x.on?(x.startedAt?dateLabel(x.startedAt):'暂无记录'):'已关机'],
         ['本次运行时长',runtime(x)],['模拟单价','¥'+(rate*x.count).toFixed(2)+' / 小时']
       ].map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
@@ -338,7 +551,7 @@
       return `<h3>JupyterLab 预览</h3><p>模拟笔记本只展示示例结果，不执行代码，也不会访问服务器文件。</p>
         <div class="ix-book"><div>${icon('book')} gpu-check.ipynb <button class="ua-btn" data-run>${icon('play')}模拟运行</button></div>
         <pre><code>!nvidia-smi --query-gpu=index,name,memory.total --format=csv</code></pre>
-        <pre role="status" hidden></pre></div><small>运行镜像 · ${images[x.image]}</small>`;
+        <pre role="status" hidden></pre></div><small>运行镜像 · ${esc(imageLabel(x))}</small>`;
     }
     function open(x, action) {
       tab = action;
@@ -396,6 +609,7 @@
       if (b.hasAttribute('data-close')) return dialog.close();
       const x=byId(b.closest('article')?.dataset.id || activeId);
       if (!x) return;
+      if (b.dataset.storage) return storageDialog(page,user,state,b.dataset.storage,x);
       if (b.dataset.action) return open(x,b.dataset.action);
       if (b.hasAttribute('data-apply')) return apply(x,tab);
       if (b.hasAttribute('data-copy')) {
@@ -452,6 +666,8 @@
 
   function simulate(page, user, path, state) {
     if (path === '/console/instances') return instanceManager(page,user,state);
+    if (path === '/console/images') return imageCenter(page,user,state);
+    if (path === '/console/storage') return storageCenter(page,user,state);
     const free = id => state.available[id];
     const renderList = () => {
       const list = state.instances;
@@ -462,7 +678,7 @@
         <section><div class="ua-bar"><h2>最近创建 <small>最多显示 4 台</small></h2><a href="#/console/instances">查看全部 →</a></div>
         ${list.length ? `<div class="ua-row ua-labels"><div>实例名称 / 运行镜像</div><div>GPU / 存储</div><div>状态 / 创建时间</div><div>操作</div></div>`+
           list.slice(0,4).map((x,i)=>`<div class="ua-row">
-          <div><strong>${esc(x.name)}</strong><small>${images[x.image]}</small></div>
+          <div><strong>${esc(x.name)}</strong><small>${esc(imageLabel(x))}</small></div>
           <div>${nodes[x.node][0]} × ${x.count}<small>${nodes[x.node][4]} · 数据盘 ${Number(x.disk)} GB</small></div>
           <div><span class="ua-status ${x.on?'ua-on':''}">● ${x.on?'运行中':'已关机'}</span><small>${dateLabel(x.createdAt)}</small></div>
           <div class="ua-ops"><button data-power="${i}">${x.on?'关机':'开机'}</button><button class="ua-release" data-remove="${i}">释放</button></div>
@@ -490,7 +706,11 @@
         report(page,err.message);
       } finally { busy=false; page.inert=false; }
     }
-    const initialNode = new URLSearchParams(location.hash.split('?')[1]).get('node');
+    const params = new URLSearchParams(location.hash.split('?')[1]);
+    const initialNode = params.get('node');
+    const preset = params.get('image');
+    const saved = state.personalImages.find(x=>x.id===params.get('personal'));
+    const presetId = saved?.image ?? (/^[0-7]$/.test(preset)?Number(preset):null);
     const defaultFilters = {region:'全部', model:'全部', ram:'全部', count:1, stocked:false, sort:'default'};
     let filters = {...defaultFilters, model:/^[0-5]$/.test(initialNode) ? nodes[+initialNode][0] : '全部'};
 
@@ -533,7 +753,12 @@
         </div>`;
       }
 
-      page.innerHTML = `<section class="gm-filters" aria-label="筛选主机">
+      if (params.has('personal') && !saved) {
+        page.innerHTML = `<section class="ua-empty"><h3>个人镜像不可用</h3><p>该镜像已删除或不属于当前账号。</p>${link('/console/images?tab=personal','重新选择镜像')}</section>`;
+        return;
+      }
+      page.innerHTML = `${presetId!==null?`<div class="ds-preset">已选镜像 · ${esc(saved?saved.name:images[presetId])} ${link('/console/images','更换镜像')}</div>`:''}
+      <section class="gm-filters" aria-label="筛选主机">
         ${options('region','所在地区',['全部',...unique(4)])}
         ${options('model','GPU 型号',['全部',...unique(0)])}
         ${options('ram','单卡显存',['全部',...unique(1).sort((a,b)=>a-b)],' GB')}
@@ -596,7 +821,7 @@
           <section>
             <div class="ua-bar"><h2>运行镜像</h2><small>已匹配 Python 与 CUDA 版本</small></div>
             <div class="gc-pad">
-              <div class="gc-tabs">${['基础镜像','社区镜像'].map((v,i)=>`<button type="button" data-group="${i}" aria-pressed="${!i}">${v}</button>`).join('')}</div>
+              <div class="gc-tabs">${['基础镜像','社区镜像','个人镜像'].map((v,i)=>`<button type="button" data-group="${i}" aria-pressed="${!i}">${v}</button>`).join('')}</div>
               <div class="gc-images"></div>
               <label class="gc-version">环境版本<select name="image"></select></label>
             </div>
@@ -640,13 +865,25 @@
         fields.image.innerHTML = environments.map(([name,version],i)=>name===family
           ? `<option value="${i}">${version}</option>`:'').join('');
       };
-      function chooseGroup(group) {
+      const personal = ()=>state.personalImages.find(x=>x.id===fields.personal?.value);
+      function chooseGroup(group, index) {
         const families = group ? ['ComfyUI','LLaMA-Factory'] : ['PyTorch','Ubuntu'];
         form.querySelectorAll('[data-group]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.group===group)));
+        fields.image.disabled=group===2;
+        fields.image.closest('label').hidden=group===2;
+        if (group===2) {
+          form.querySelector('.gc-images').innerHTML=state.personalImages.length
+            ? `<label class="ds-personal">个人镜像<select name="personal">${state.personalImages.map(item=>
+              `<option value="${item.id}" ${item.id===saved?.id?'selected':''}>${esc(item.name)}</option>`).join('')}</select><small></small></label>`
+            : '<p class="ds-personal">暂无可用的个人镜像。<a href="#/console/images?tab=personal">前往保存镜像 →</a></p>';
+          return;
+        }
+        const selected=environments[index]?.[0] || families[0];
         form.querySelector('.gc-images').innerHTML = families.map((v,i)=>`<label>
-          <input name="family" type="radio" value="${v}" ${i?'':'checked'}>
+          <input name="family" type="radio" value="${v}" ${v===selected?'checked':''}>
           <span>${icon(group?'spark':'cube')}<strong>${v}</strong><small>${descriptions[v]}</small></span></label>`).join('');
-        versions(families[0]);
+        versions(selected);
+        if (index!=null) fields.image.value=String(index);
       }
       function update() {
         const n = +fields.count.value, disk = +fields.disk.value;
@@ -655,17 +892,19 @@
         for (const el of fields.count) el.disabled = +el.value > free(id);
         form.querySelector('#gc-free').textContent = `空闲 ${free(id)} 张`;
         form.querySelector('#gc-spec').textContent = `${host.cpu} · ${cpu}`;
-        const [family,version] = environments[+fields.image.value];
+        const item=personal();
+        const [family,version] = fields.image.disabled ? (environments[item?.image] || ['未选择','—']) : environments[+fields.image.value];
+        if (item) form.querySelector('.ds-personal small').textContent=images[item.image];
         form.querySelector('dl').innerHTML = [
           ['主机',region+' · '+host.code],['GPU',gpu+' × '+n],['CPU / 内存',cpu],
-          ['运行镜像',family],['环境',version],['数据盘',disk+' GB']
+          ['运行镜像',item?esc(item.name):family],['环境',item?family+' '+version:version],['数据盘',disk+' GB']
         ].map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
         form.querySelector('.gc-rate').textContent = `¥${rate.toFixed(2)} × ${n} 卡 = ¥${(cents/100).toFixed(2)} / 小时`;
         form.querySelector('.gc-total strong').textContent = fields.hours.validity.valid
           ? '¥'+(cents*fields.hours.valueAsNumber/100).toFixed(2) : '—';
-        submit.disabled = n > free(id);
+        submit.disabled = n > free(id) || (fields.image.disabled && !item);
       }
-      chooseGroup(0);
+      chooseGroup(saved?2:['ComfyUI','LLaMA-Factory'].includes(environments[presetId]?.[0])?1:0,presetId);
       update();
       form.querySelectorAll('[data-group]').forEach(button => button.onclick=()=>{
         if (button.getAttribute('aria-pressed')==='true') return;
@@ -684,7 +923,8 @@
         form.querySelector('.ua-notice').textContent='';
         progress.hidden=false;
         submit.disabled=true;
-        await save('create',{node:id,count:+fields.count.value,image:+fields.image.value,disk:+fields.disk.value,
+        const item=personal();
+        await save('create',{node:id,count:+fields.count.value,image:item?.image ?? +fields.image.value,personalImageId:item?.id,disk:+fields.disk.value,
           name:fields.instance.value.trim() || 'gpu-'+requestId.slice(0,6),requestId});
         if (form.isConnected && location.hash.split('?')[0]==='#/console/create') {
           progress.hidden=true;
@@ -751,7 +991,7 @@
       <button id="ua-exit" aria-label="退出登录" title="退出登录">${icon('logout')}</button>
     </div>
     <div class="ua-shell"><aside id="ua-nav" aria-label="控制台导航">
-      ${routes.map(([to,label,mark],i)=>`${i===1?'<small>算力服务</small>':i===3?'<small>个人中心</small>':''}<a href="#${to}" aria-label="${label}" title="${label}" ${to===path?'aria-current="page"':''}>${icon(mark)}<span>${label}</span></a>`).join('')}
+      ${routes.map(([to,label,mark])=>`${to==='/console/create'?'<small>算力服务</small>':to==='/console/profile'?'<small>个人中心</small>':''}<a href="#${to}" aria-label="${label}" title="${label}" ${to===path?'aria-current="page"':''}>${icon(mark)}<span>${label}</span></a>`).join('')}
     </aside>
     <div class="ua-content"><div class="ua-heading"><h1>${routes.find(x=>x[0]===path)[1]}</h1>
       <div class="ua-ops"><button class="ua-btn" id="ua-refresh" title="刷新" aria-label="刷新">${icon('refresh')}</button>

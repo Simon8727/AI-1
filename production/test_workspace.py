@@ -27,7 +27,7 @@ class Workspace(unittest.TestCase):
         self.owners = {}
 
     def request(self, route, data=None, cookie="", status=200, origin=account.ORIGIN):
-        if cookie and route in ("create", "power", "restart", "release", "profile", "import"):
+        if cookie and route in account.WORKSPACE_ACTIONS and data is not None:
             data = {"userId": self.owners[cookie], **data}
         body, new_cookie = self.raw_request(route, data, cookie, status, origin)
         if new_cookie and route in ("register", "login"):
@@ -43,7 +43,8 @@ class Workspace(unittest.TestCase):
 
     def test_auth_required(self):
         for action, data in (("workspace", None), ("create", CREATE), ("power", {}),
-                             ("release", {}), ("profile", {}), ("import", {}), ("restart", {})):
+                             ("release", {}), ("profile", {}), ("import", {}), ("restart", {}),
+                             ("save-image", {}), ("delete-image", {}), ("expand", {})):
             with self.subTest(action=action):
                 self.request(action, data, status=401)
         cookie = self.register()
@@ -238,6 +239,92 @@ class Workspace(unittest.TestCase):
         self.assertEqual(self.workspace(second)["instances"], [])
         self.request("release", {"id": created["instances"][0]["id"]}, first)
         self.assertEqual(len(self.request("create", CREATE, second)[0]["instances"]), 1)
+
+    def test_personal_image_lifecycle(self):
+        alice, bob = self.register(), self.register("bob@example.com")
+        source = self.request("create", CREATE, alice)[0]["instances"][0]
+        ref = {"id": source["id"]}
+        save = {**ref, "name": "模型环境", "description": " 训练配置 "}
+        self.request("save-image", save, alice, 409)
+        self.request("power", {**ref, "on": False}, alice)
+        self.request("save-image", save, bob, 404)
+        for invalid in ({"name": ""}, {"name": "x"*33}, {"description": "x"*121}):
+            self.request("save-image", {**save, **invalid}, alice, 400)
+        image, = self.request("save-image", save, alice)[0]["personalImages"]
+        self.assertRegex(image["id"], "^[0-9a-f]{32}$")
+        self.assertEqual(image["sourceId"], source["id"])
+        self.assertEqual(image["sourceName"], source["name"])
+        self.assertEqual(image["description"], "训练配置")
+        self.assertEqual(image["image"], source["image"])
+        self.request("save-image", save, alice, 409)
+        self.assertEqual(self.workspace(bob)["personalImages"], [])
+        self.request("release", ref, alice)
+        self.request("save-image", save, alice, 404)
+        clone = {**CREATE, "personalImageId": image["id"], "requestId": "test-request-002", "disk": 50}
+        self.request("create", clone, bob, 404)
+        self.request("create", {**clone, "image": 2}, alice, 400)
+        created, = self.request("create", clone, alice)[0]["instances"]
+        self.assertEqual(created["disk"], 50)
+        self.assertEqual(created["personalImageId"], image["id"])
+        self.assertEqual(created["personalImageName"], image["name"])
+        self.request("create", {**clone, "personalImageId": None}, alice, 409)
+        delete = {"id": image["id"]}
+        self.request("delete-image", delete, bob, 404)
+        state, _ = self.request("delete-image", delete, alice)
+        self.assertEqual(state["personalImages"], [])
+        self.assertEqual(state["instances"], [created])
+        account.initialize()
+        self.assertEqual(self.request("create", clone, alice)[0], state)
+        self.request("create", {**clone, "requestId": "test-request-003"}, alice, 404)
+
+    def test_personal_image_limit(self):
+        cookie = self.register()
+        source = self.request("create", CREATE, cookie)[0]["instances"][0]
+        self.request("power", {"id": source["id"], "on": False}, cookie)
+        with closing(sqlite3.connect(account.DATABASE)) as db, db:
+            db.executemany("INSERT INTO personal_images VALUES (?,?,?,?,?,?,NULL)",
+                           [(f"{i:032x}", self.owners[cookie], source["id"], str(i), "", source["createdAt"])
+                            for i in range(50)])
+        data = {"id": source["id"], "name": "new"}
+        self.request("save-image", data, cookie, 409)
+        self.request("delete-image", {"id": "0"*32}, cookie)
+        self.assertEqual(len(self.request("save-image", data, cookie)[0]["personalImages"]), 50)
+
+    def test_expand_preserves_create_request(self):
+        alice, bob = self.register(), self.register("bob@example.com")
+        state, _ = self.request("create", CREATE, alice)
+        row, = state["instances"]
+        ref = {"id": row["id"]}
+        data = {**ref, "disk": 130}
+        self.request("expand", data, bob, 404)
+        for invalid in (101, 510, "130", True, None):
+            self.request("expand", {**ref, "disk": invalid}, alice, 400)
+        enlarged, _ = self.request("expand", data, alice)
+        self.assertEqual(enlarged["instances"], [{**row, "disk": 130}])
+        self.assertEqual(enlarged["available"], state["available"])
+        self.assertEqual(self.request("expand", data, alice)[0], enlarged)
+        self.request("expand", {**ref, "disk": 100}, alice, 409)
+        self.request("power", {**ref, "on": False}, alice)
+        final, _ = self.request("expand", {**ref, "disk": 500}, alice)
+        self.assertEqual(final["instances"][0]["disk"], 500)
+        account.initialize()
+        self.assertEqual(self.request("create", CREATE, alice)[0], final)
+        self.request("create", {**CREATE, "disk": 500}, alice, 409)
+        self.request("release", ref, alice)
+        self.request("expand", data, alice, 404)
+
+    def test_images_migration(self):
+        cookie = self.register()
+        state, _ = self.request("create", CREATE, cookie)
+        with closing(sqlite3.connect(account.DATABASE)) as db, db:
+            for table in ("instance_images", "personal_images", "expanded_disks"):
+                db.execute("DROP TABLE " + table)
+        account.initialize()
+        self.assertEqual(state, self.workspace(cookie))
+        with closing(sqlite3.connect(account.DATABASE + ".before-images")) as db:
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+            self.assertEqual(db.execute("SELECT id FROM simulated_instances").fetchone()[0],
+                             state["instances"][0]["id"])
 
     def test_validation(self):
         cookie = self.register()
