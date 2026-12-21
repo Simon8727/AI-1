@@ -55,6 +55,10 @@
 .ua-form :is(input,select) {display:block; width:100%; margin-top:7px; min-height:43px}
 .ua :is(input,select):focus {outline:3px solid #e4eeff; border-color:#2971ed}
 .ua-form button {margin-top:22px; width:100%; min-height:44px}
+.ua-code {display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:10px}
+.ua-code button {margin:0; min-height:43px; white-space:nowrap}
+.ua-form .ua-code-status:not(:empty) {font-size:13px; color:#2762b2; margin:8px 0 0}
+.ua-forgot {float:right; margin-top:18px}
 .ua-switch {text-align:center; margin-top:18px}
 .ua-notice:not(:empty) {margin:14px 0 8px; padding:9px 12px; background:#fff5e6; color:#924911; border-radius:7px}
 @media(max-width:1000px){

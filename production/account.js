@@ -38,31 +38,85 @@
   }
   const session = () => request('me');
 
+  function codeFields() {
+    return `<div class="ua-code">
+      <label>邮箱验证码<input name="code" placeholder="6 位数字" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+      <button class="ua-btn" type="button">获取验证码</button>
+    </div>
+    <div class="ua-code-status" role="status"></div>`;
+  }
+
   function authForm(mode, next) {
-    const signup = mode === 'register', change = mode === 'password';
-    const title = signup ? '邮箱注册' : change ? '修改密码' : '登录智算云创';
+    const signup = mode === 'register', reset = mode === 'reset', change = mode === 'password';
+    const verify = signup || reset, login = mode === 'login';
+    const title = signup ? '邮箱注册' : reset ? '找回密码' : change ? '修改密码' : '登录智算云创';
+    const query = '?next=' + encodeURIComponent(next || '/console');
     return `<form class="ua-form" method="post">
       <h2>${title}</h2>
-      <p>${change?'保存后，其他设备需要重新登录。':signup?'邮箱将作为登录账号，请确认填写无误。':'使用智算云创账号管理你的算力工作台。'}</p>
+      <p>${change?'保存后，其他设备需要重新登录。':reset?'仅支持已验证的邮箱。老用户请先登录，在「账号安全」中验证邮箱。':signup?'邮箱将作为登录账号，请确认填写无误。':'使用智算云创账号管理你的算力工作台。'}</p>
       ${change ? '<label>当前密码<input type="password" name="oldPassword" autocomplete="current-password" required></label>' :
-        signup ? '<label>邮箱地址<input type="email" name="email" placeholder="请输入常用邮箱" maxlength="254" autocomplete="username" autocapitalize="none" required></label>' :
+        verify ? `<label>邮箱地址<input type="email" name="email" placeholder="${reset?'请输入注册邮箱':'请输入常用邮箱'}" maxlength="254" autocomplete="username" autocapitalize="none" required></label>
+          ${codeFields()}` :
         '<label>邮箱或用户名<input name="username" placeholder="请输入邮箱或原用户名" maxlength="254" autocomplete="username" autocapitalize="none" required></label>'}
-      <label>${change?'新密码':'密码'}<input type="password" name="password" autocomplete="${signup||change?'new-password':'current-password'}" placeholder="${signup||change?'10–128 位，请勿复用其他网站密码':'请输入密码'}" minlength="10" maxlength="128" required></label>
-      ${signup||change?'<label>确认密码<input name="repeat" type="password" autocomplete="new-password" required></label>':''}
+      ${login?`<a class="ua-forgot" href="#/reset${query}">忘记密码？</a>`:''}
+      <label>${change||reset?'新密码':'密码'}<input type="password" name="password" autocomplete="${login?'current-password':'new-password'}" placeholder="${login?'请输入密码':'10–128 位，请勿复用其他网站密码'}" minlength="10" maxlength="128" required></label>
+      ${login?'':'<label>确认密码<input name="repeat" type="password" autocomplete="new-password" required></label>'}
       ${alertBox}
-      <button class="ua-btn ua-primary" type="submit">${change?'保存新密码':signup?'注册并登录':'登录'}</button>
-      ${change?'':`<div class="ua-switch">${signup?'已有账号？':'还没有账号？'}<a href="#/${signup?'login':'register'}?next=${encodeURIComponent(next)}">${signup?'直接登录':'立即注册'}</a></div>`}
+      <button class="ua-btn ua-primary" type="submit">${change?'保存新密码':reset?'重置密码':signup?'注册并登录':'登录'}</button>
+      ${change?'':`<div class="ua-switch">${reset?'':signup?'已有账号？':'还没有账号？'}<a href="#/${login?'register':'login'}${query}">${reset?'返回登录':signup?'直接登录':'立即注册'}</a></div>`}
     </form>`;
   }
 
+  function bindCode(form, purpose, accountEmail) {
+    const button = form.querySelector('.ua-code button');
+    const status = form.querySelector('.ua-code-status');
+    const {email, code} = form.elements;
+    if (email) email.oninput = () => { code.value = ''; status.textContent = ''; };
+    button.onclick = async () => {
+      if (email && !email.reportValidity()) return;
+      button.disabled = true;
+      if (email) email.readOnly = true;
+      button.textContent = '发送中…';
+      form.querySelector('.ua-notice').textContent = '';
+      status.textContent = '';
+      try {
+        await request('code', {email:accountEmail || email.value, purpose});
+        status.textContent = purpose === 'reset'
+          ? '若该邮箱已注册并验证，将收到验证码，5 分钟内有效。'
+          : '请查收邮箱验证码，5 分钟内有效。';
+        code.value = '';
+        code.focus();
+        const until = Date.now() + 60000;
+        function tick() {
+          if (!button.isConnected) return;
+          const seconds = Math.ceil((until - Date.now()) / 1000);
+          button.disabled = seconds > 0;
+          button.textContent = seconds > 0 ? seconds + ' 秒后重发' : '重新发送';
+          if (seconds > 0) setTimeout(tick, 1000);
+        }
+        tick();
+      } catch (err) {
+        report(form, err.message);
+        button.disabled = false;
+        button.textContent = '重新发送';
+      } finally { if (email) email.readOnly = false; }
+    };
+  }
+
+  let resetComplete = false;
   function bindAuth(root, mode, next) {
     const form = root.querySelector('form');
+    if (form.elements.code) bindCode(form, mode);
+    if (mode === 'login' && resetComplete) {
+      resetComplete = false;
+      report(form,'密码已重置，请使用新密码登录。');
+    }
     form.onsubmit = async e => {
       e.preventDefault();
       const values = Object.fromEntries(new FormData(form));
       if ('repeat' in values && values.repeat !== values.password) return report(form,'两次输入的密码不一致。');
       delete values.repeat;
-      const button = form.querySelector('button');
+      const button = form.querySelector('button[type=submit]');
       if (button.disabled) return;
       button.disabled = true;
       try {
@@ -71,7 +125,10 @@
           : values);
         form.reset();
         if (mode === 'password') report(form,'密码已更新，其他设备已退出登录。');
-        else location.hash = next;
+        else if (mode === 'reset') {
+          resetComplete = true;
+          location.replace('#/login?next=' + encodeURIComponent(next));
+        } else location.hash = next;
       } catch (err) { report(form,err.message); }
       finally { button.disabled = false; }
     };
@@ -168,7 +225,7 @@
       return;
     }
     if (!box.isConnected) return;
-    const auth = path === '/register' || path === '/login';
+    const auth = ['/register','/login','/reset'].includes(path);
     const requested = auth ? new URLSearchParams(location.hash.split('?')[1]).get('next') : path;
     const next = routes.some(([route])=>route===requested) ? requested : '/console';
     if (!user && !auth) { location.replace('#/login?next='+encodeURIComponent(next)); return; }
@@ -188,8 +245,31 @@
       <div class="ua-page"></div></div></div>`;
     const page = box.querySelector('.ua-page');
     if (security) {
-      page.innerHTML = `<section><div class="ua-bar"><h2>${esc(user.username)}</h2><span>注册渠道 · ${esc(user.channel)}</span></div>${authForm('password')}</section>`;
-      bindAuth(page,'password');
+      const emailAccount = user.username.includes('@');
+      const verify = emailAccount && user.emailVerified === false;
+      page.innerHTML = `<section><div class="ua-bar"><h2>${esc(user.username)}</h2><span>${emailAccount && user.emailVerified?'邮箱已验证 · ':''}注册渠道 · ${esc(user.channel)}</span></div>
+        ${verify?`<form class="ua-form ua-verify" method="post">
+          <h2>验证邮箱</h2><p>验证后，可用此邮箱找回密码。</p>
+          ${codeFields()}${alertBox}
+          <button class="ua-btn ua-primary" type="submit">确认验证</button>
+        </form>`:''}
+        <div class="ua-password">${authForm('password')}</div></section>`;
+      bindAuth(page.querySelector('.ua-password'),'password');
+      if (verify) {
+        const form = page.querySelector('.ua-verify');
+        bindCode(form, 'verify', user.username);
+        form.onsubmit = async e => {
+          e.preventDefault();
+          const button = form.querySelector('button[type=submit]');
+          if (button.disabled) return;
+          button.disabled = true;
+          try {
+            await request('verify', {code:form.elements.code.value});
+            if (form.isConnected) await mount(root,path);
+          } catch (err) { report(form,err.message); }
+          finally { button.disabled = false; }
+        };
+      }
     } else simulate(page,user,path);
     box.querySelector('#ua-exit').onclick = async () => {
       try { await request('logout',{}); location.hash = '/login'; }

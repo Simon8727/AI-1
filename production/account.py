@@ -5,12 +5,15 @@ import json
 import os
 import re
 import secrets
+import smtplib
 import sqlite3
+import ssl
 import threading
 import time
 from collections import deque
 from contextlib import closing
 from datetime import datetime, timezone
+from email.message import EmailMessage
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -26,6 +29,11 @@ TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 KDF_SLOTS = threading.BoundedSemaphore(2)
 THROTTLE_LOCK = threading.Lock()
 attempts = {}
+MAIL_SLOTS = threading.BoundedSemaphore(4)
+CODE_LOCK = threading.Lock()
+CODE_KEY = secrets.token_bytes(32)
+codes = {}
+PURPOSES = {"register": "注册账号", "reset": "重置密码", "verify": "验证已有账号邮箱"}
 
 
 def login_name(data, action):
@@ -57,6 +65,10 @@ def initialize():
             );
             CREATE INDEX IF NOT EXISTS by_user ON sessions(user_id);
             CREATE INDEX IF NOT EXISTS by_expiry ON sessions(expires);
+            CREATE TABLE IF NOT EXISTS verified_email (
+                user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                address TEXT NOT NULL COLLATE NOCASE
+            );
         """)
 
 
@@ -80,6 +92,104 @@ def throttle(key, maximum):
         if len(recent) >= maximum:
             raise Failure(429, "操作过于频繁，请稍后重试")
         recent.append(now)
+
+
+def send_mail(address, purpose, code):
+    msg = EmailMessage()
+    msg["From"] = os.environ["SMTP_FROM"]
+    msg["To"] = address
+    msg["Subject"] = f"智算云创 · {PURPOSES[purpose]}验证码"
+    msg.set_content(f"你正在智算云创平台{PURPOSES[purpose]}。验证码为 {code}，5 分钟内有效。"
+                    "请勿向他人透露验证码。如非本人操作，请忽略此邮件。")
+    with smtplib.SMTP_SSL(os.environ["SMTP_HOST"], int(os.getenv("SMTP_PORT", "465")),
+                          timeout=8, context=ssl.create_default_context()) as smtp:
+        smtp.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
+        smtp.send_message(msg)
+
+
+def verified(db, user):
+    return bool(user and db.execute("SELECT 1 FROM verified_email WHERE user_id=? AND address=?",
+                                    (user["id"], user["username"])).fetchone())
+
+
+def remember_email(db, user):
+    db.execute("INSERT OR REPLACE INTO verified_email VALUES (?,?)", (user["id"], user["username"]))
+
+
+def queue_mail(key, entry, code):
+    if not MAIL_SLOTS.acquire(blocking=False):
+        raise Failure(503, "发送繁忙，请稍后重试")
+
+    def deliver():
+        try:
+            send_mail(*key, code)
+        except Exception as exc:
+            with CODE_LOCK:
+                if codes.get(key) is entry:
+                    del codes[key]
+            print("SMTP delivery failed:", type(exc).__name__, flush=True)
+            if key[1] != "reset":
+                raise Failure(503, "验证码发送失败，请稍后重试") from None
+        finally:
+            MAIL_SLOTS.release()
+
+    if key[1] != "reset":
+        return deliver()
+    # Keep the reset response independent of the recipient's registration status.
+    try:
+        threading.Thread(target=deliver, daemon=True).start()
+    except RuntimeError:
+        MAIL_SLOTS.release()
+        raise
+
+
+def issue_code(db, data, sid):
+    purpose = data.get("purpose")
+    if not isinstance(purpose, str) or purpose not in PURPOSES:
+        raise Failure(400, "请选择验证码用途")
+    address = login_name(data, purpose)
+    if not all(os.getenv(k) for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM")):
+        raise Failure(503, "邮件服务尚未配置")
+    user = db.execute("SELECT * FROM users WHERE username=?", (address,)).fetchone()
+    if purpose == "verify" and (not user or not db.execute(
+            "SELECT 1 FROM sessions WHERE user_id=? AND digest=? AND expires>?",
+            (user["id"], sid, time.time())).fetchone()):
+        raise Failure(401, "请先登录当前账号")
+    key = (address, purpose)
+    throttle(("email", address), 6)
+    throttle(("all-mail",), 100)
+    code = f"{secrets.randbelow(1000000):06d}"
+    # A single service process owns the short-lived challenges. Restart invalidates them.
+    with CODE_LOCK:
+        now = time.monotonic()
+        for old in list(codes):
+            if codes[old]["until"] <= now:
+                del codes[old]
+        if key in codes and codes[key]["until"] > now + 240:
+            raise Failure(429, "请在 60 秒后重新获取验证码")
+        entry = {"until": now + 300, "tries": 5, "credential": user["verifier"] if user else None,
+                 "mac": hmac.digest(CODE_KEY, code.encode(), "sha256")}
+        codes[key] = entry
+    # The HTTP result and cooldown do not reveal whether an address can reset a password.
+    if purpose == "reset" and not verified(db, user):
+        return
+    if purpose == "register" and user:
+        raise Failure(409, "该邮箱已注册，请直接登录或找回密码")
+    queue_mail(key, entry, code)
+
+
+def consume_code(address, purpose, code, credential=None):
+    key = (address, purpose)
+    with CODE_LOCK:
+        entry = codes.get(key)
+        if entry and entry["until"] > time.monotonic() and entry["tries"]:
+            entry["tries"] -= 1
+            if (entry["credential"] == credential and isinstance(code, str)
+                    and re.fullmatch(r"[0-9]{6}", code)
+                    and hmac.compare_digest(entry["mac"], hmac.digest(CODE_KEY, code.encode(), "sha256"))):
+                entry["tries"] = 0
+                return
+    raise Failure(400, "验证码错误或已失效，请重新获取")
 
 
 def derive(password, salt):
@@ -116,17 +226,26 @@ def session_digest(headers):
 
 
 def authenticate(db, action, data, sid):
+    if action == "code":
+        issue_code(db, data, sid)
+        return None, None
     if action == "logout":
         db.execute("DELETE FROM sessions WHERE digest=?", (sid,))
         return None, ""
 
-    if action in ("me", "password"):
+    if action in ("me", "password", "verify"):
+        if action == "verify":
+            db.execute("BEGIN IMMEDIATE")
         user = db.execute("""SELECT users.* FROM users JOIN sessions ON users.id=sessions.user_id
                              WHERE digest=? AND expires>?""", (sid, time.time())).fetchone()
         if action == "me":
             return user, None
         if not user:
             raise Failure(401, "登录已失效，请重新登录")
+        if action == "verify":
+            consume_code(user["username"].lower(), action, data.get("code"), user["verifier"])
+            remember_email(db, user)
+            return user, None
         old = password_field(data, "oldPassword")
         new = password_field(data, "newPassword")
         if not hmac.compare_digest(derive(old, user["salt"]), user["verifier"]):
@@ -145,7 +264,20 @@ def authenticate(db, action, data, sid):
     else:
         name = login_name(data, action)
         password = password_field(data, "password")
+        if action == "reset":
+            user = db.execute("SELECT * FROM users WHERE username=?", (name,)).fetchone()
+            if not verified(db, user):
+                raise Failure(400, "验证码错误或已失效，请重新获取")
+            consume_code(name, action, data.get("code"), user["verifier"])
+            salt = secrets.token_bytes(16)
+            changed = db.execute("UPDATE users SET salt=?,verifier=? WHERE id=? AND verifier=?",
+                                 (salt, derive(password, salt), user["id"], user["verifier"]))
+            if not changed.rowcount:
+                raise Failure(400, "密码已变更，请重新获取验证码")
+            db.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
+            return None, None
         if action == "register":
+            consume_code(name, action, data.get("code"))
             salt = secrets.token_bytes(16)
             created = datetime.now(timezone.utc).isoformat(timespec="seconds")
             added = db.execute("""INSERT INTO users(id,username,salt,verifier,channel,created_at)
@@ -154,6 +286,7 @@ def authenticate(db, action, data, sid):
             if not added.rowcount:
                 raise Failure(409, "该邮箱已注册，请直接登录")
             user = db.execute("SELECT * FROM users WHERE username=?", (name,)).fetchone()
+            remember_email(db, user)
         elif action == "login":
             throttle(("login", name.lower()), 15)
             user = db.execute("SELECT * FROM users WHERE username=?", (name,)).fetchone()
@@ -211,7 +344,7 @@ class Handler(BaseHTTPRequestHandler):
     def dispatch(self):
         action = self.path.partition("?")[0].removeprefix(PREFIX)
         if not self.path.startswith(PREFIX) or action not in (
-                "me", "health", "register", "login", "password", "logout"):
+                "me", "health", "register", "login", "password", "logout", "code", "verify", "reset"):
             raise Failure(404, "接口不存在")
         if (self.command == "GET") != (action in ("me", "health")):
             raise Failure(405, "请求方式错误")
@@ -219,16 +352,17 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "POST":
             data = self.read_json()
             ip = self.headers.get("X-Real-IP", self.client_address[0])
-            throttle((action + "-ip", ip), 10 if action == "register" else 40)
+            throttle((action + "-ip", ip), 10 if action in ("register", "code", "reset") else 40)
         with closing(sqlite3.connect(DATABASE, timeout=5)) as db, db:
             db.row_factory = sqlite3.Row
             if action == "health":
                 db.execute("SELECT id FROM users LIMIT 1")
                 return {"ok": True}, None
             user, token = authenticate(db, action, data, session_digest(self.headers))
+            email_verified = verified(db, user)
         return {"user": None if not user else {
             "id": user["id"], "username": user["username"], "channel": user["channel"],
-            "createdAt": user["created_at"]}}, token
+            "createdAt": user["created_at"], "emailVerified": email_verified}}, token
 
     def do_GET(self):
         try:

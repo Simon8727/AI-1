@@ -59,7 +59,7 @@ function detail(b){
  return '<section class="section pub-detail"><div class="container"><div class="detail-hero home-tone-'+b.tone+'">'+businessMark(b)+'<div class="grow"><a class="pub-back" href="'+back.href+'">← '+back.name+'</a><h1>'+b.name+'</h1><p>'+b.desc+'</p></div></div><div class="pub-grid">'+cards(b)+'</div></div></section><footer class="pub-end">'+company+'</footer>';
 }
 const accountPages = {
- '/login':'登录', '/register':'注册', '/console':'用户控制台', '/console/create':'算力市场',
+ '/login':'登录', '/register':'注册', '/reset':'找回密码', '/console':'用户控制台', '/console/create':'算力市场',
  '/console/instances':'我的实例', '/console/security':'账户安全'
 };
 function render(){
