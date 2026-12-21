@@ -7,6 +7,7 @@
     ['/console/images', '镜像中心', 'layers'],
     ['/console/storage', '存储管理', 'database'],
     ['/console/billing', '费用中心', 'wallet'],
+    ['/console/messages', '消息中心', 'bell'],
     ['/console/profile', '个人资料', 'user'],
     ['/console/security', '账号安全', 'shield']
   ];
@@ -587,6 +588,7 @@
       try {
         state=await request(power?'power':action,{userId:user.id,id:x.id,...(power?{on:action==='start'}:{})},true);
         if (!page.isConnected) return;
+        page.dispatchEvent(new Event('inbox-change'));
         if (power) filter='all';
         draw();
         sync.textContent=`「${x.name}」已${op}`;
@@ -665,8 +667,104 @@
   }
 
 
+  const money = cents => (cents<0?'−':'')+'¥'+(Math.abs(cents)/100).toFixed(2);
+  function updateBell(box,n) {
+    const bell=box.querySelector('.nc-bell');
+    bell.querySelector('span').textContent=n>99?'99+':n||'';
+    bell.setAttribute('aria-label','消息中心，'+n+' 条未读');
+  }
+
+  function messageRow(m,preview=false) {
+    const [mark,title,detail,path]={
+      system:['bell','算力租赁模拟体验说明','当前使用模拟 GPU 和模拟余额，不会产生真实扣款。关机停止计费，释放实例后数据盘同步移除。','/console/create'],
+      warning:['alert',m.level==='empty'?'模拟余额已用尽':'余额不足 1 小时用量','按当前运行实例的总小时价估算。模拟期间不会自动关机，可前往费用中心模拟充值。','/console/billing'],
+      recharge:['wallet','模拟充值到账',m.kind==='recharge'?'已到账 '+money(m.amount)+'，可在订单管理中核对。':'','/console/billing?tab=orders'],
+      usage:['server',esc(m.name)+' · '+(m.hourly?'已开始计费':'本次运行已结算'),
+        m.kind==='usage'?(m.hourly?'模拟单价 '+money(m.hourly)+' / 小时':'本段模拟消费 '+money(m.amount)):'',
+        '/console/billing?instance='+m.instanceId]
+    }[m.kind];
+    const stamp=m.at?dateLabel(m.at):m.kind==='warning'?'当前预警':'系统通知';
+    if (preview) return `<a class="nc-preview" href="#/console/messages?focus=${m.id}"><i class="${m.read?'':'nc-new'}"></i><span>${title}</span><small>${stamp}</small></a>`;
+    return `<article class="nc-message ${m.read?'':'nc-unread'}" data-kind="${m.kind}" id="msg-${m.id}">
+      ${icon(mark)}<div><h3>${title}</h3><p>${detail}</p><small>${stamp} · ${m.read?'已读':'未读'}</small></div>
+      <div class="nc-actions">${m.read?'':`<button data-read="${m.id}">标为已读</button>`}<a href="#${path}">${m.kind==='system'?'前往市场':'查看费用'} →</a></div>
+    </article>`;
+  }
+
+  function overview(state) {
+    const {balance,hourly,current,spent,warning,unread,asOf}=state.summary;
+    const minutes=hourly?Math.floor(Math.max(0,balance)*60/hourly):0;
+    const left=hourly?(minutes?`约可用 ${Math.floor(minutes/60)} 小时 ${minutes%60} 分钟`:balance>0?'不足 1 分钟':'余额已用尽'):'暂无运行中实例';
+    return `<div class="nc-overview">
+      <section class="nc-wallet">
+        <div><span>模拟账户余额</span><strong>${money(balance)}</strong><small>${left}</small></div>
+        <div><span>当前每小时费用</span><strong>${money(hourly)}</strong><small>运行中实例合计</small></div>
+        <div><span>当前运行已消费</span><strong>${money(current)}</strong><small>累计消费 ${money(spent)}</small></div>
+        <div>${link('/console/billing?recharge=1','模拟充值',true)}<a href="#/console/billing">消费明细 →</a></div>
+      </section>
+      ${warning?`<div class="nc-warning" role="status">${icon('alert')}<span>${warning==='empty'?'模拟余额已用尽':'按当前费用，余额不足 1 小时用量'}。模拟期间不会自动关机。</span><a href="#/console/instances">管理实例 →</a></div>`:''}
+      <section class="nc-recent"><div class="ua-bar"><h2>最新消息 <small>${unread} 条未读</small></h2><a href="#/console/messages">全部消息 →</a></div>
+      ${state.messages.map(m=>messageRow(m,true)).join('')}</section>
+      <div class="nc-sync">更新于 ${new Date(asOf).toLocaleTimeString('zh-CN')} · 每 15 秒刷新</div>
+    </div>`;
+  }
+
+  function messageCenter(page,user,state) {
+    const box=page.closest('.ua');
+    const focus=new URLSearchParams(location.hash.split('?')[1]).get('focus');
+    let busy=false,revision=0,limit=15;
+    page.innerHTML=`<section class="nc-center"><div class="ua-bar"><h2></h2><button class="ua-btn" data-all>全部标为已读</button></div>
+      <div class="nc-filters"><select aria-label="消息分类"><option value="">全部消息</option><option value="warning">余额预警</option><option value="usage">实例动态</option><option value="recharge">充值通知</option><option value="system">系统通知</option></select>
+      <label><input type="checkbox"> 仅看未读</label></div>${alertBox}<div class="nc-list"></div></section>`;
+    const filter=page.querySelector('select'),unread=page.querySelector('input'),all=page.querySelector('[data-all]');
+    function render() {
+      const count=state.summary.unread;
+      updateBell(box,count);
+      page.querySelector('h2').textContent=`站内消息 · ${count} 条未读`;
+      all.disabled=!count;
+      const items=state.messages.filter(m=>(!filter.value||filter.value===m.kind)&&(!unread.checked||!m.read));
+      page.querySelector('.nc-list').innerHTML=items.length?items.slice(0,limit).map(m=>messageRow(m)).join('')+
+        (items.length>limit?'<button class="nc-more" data-more>加载更多</button>':''):'<div class="ua-empty">暂无符合条件的消息</div>';
+    }
+    filter.onchange=unread.onchange=()=>{limit=15;render();};
+    page.onclick=async e=>{
+      const b=e.target.closest('button');
+      if (!b||busy) return;
+      if (b.hasAttribute('data-more')) {limit+=15;render();return;}
+      busy=true;
+      revision++;
+      page.inert=true;
+      try {
+        state=await request('read-message',{userId:user.id,id:b===all?'all':b.dataset.read},true);
+        page.querySelector('.ua-notice').textContent='';
+        render();
+      } catch(err) {report(page,err.message);}
+      finally {page.inert=false;busy=false;}
+    };
+    render();
+    const target=focus && document.getElementById('msg-'+focus);
+    if (target && page.contains(target)) {target.scrollIntoView({block:'center'});target.classList.add('nc-focus');}
+    async function refresh() {
+      if (!page.isConnected) return;
+      if (!busy&&!document.hidden) {
+        const before=revision;
+        try {
+          const next=await request('messages',undefined,true);
+          if (!page.isConnected) return;
+          if (next.user.id!==user.id) return mount(page.closest('main'),'/console/messages');
+          if (before===revision && JSON.stringify(next.messages)!==JSON.stringify(state.messages)) {
+            state=next;
+            render();
+          }
+        } catch {page.querySelector('.ua-notice').textContent='消息未同步，请刷新重试。';}
+      }
+      if (page.isConnected) setTimeout(refresh,30000);
+    }
+    setTimeout(refresh,30000);
+  }
+
+
   function billingCenter(page,user,bill) {
-    const money = cents => (cents<0?'−':'')+'¥'+(Math.abs(cents)/100).toFixed(2);
     const time = value => new Date(value).toLocaleString('zh-CN',{hour12:false});
     const duration = s => [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':');
     const status = o => o.type==='recharge'?'已到账':o.endedAt?'已结算':'计费中';
@@ -766,6 +864,7 @@
           const updated=await request('recharge',{amount,userId:user.id,requestId:key},true);
           if (!page.isConnected) return;
           bill=updated;
+          page.dispatchEvent(new Event('inbox-change'));
           dialog.close();
           search.value='';
           range.value='0';
@@ -776,6 +875,7 @@
       };
     };
     selectTab(query.get('tab')==='orders'?1:0);
+    if (query.get('recharge')==='1') get('[data-pay]').click();
     async function refresh() {
       if (!page.isConnected) return;
       if (!dialog.open && !document.hidden) {
@@ -799,19 +899,27 @@
     if (path === '/console/images') return imageCenter(page,user,state);
     if (path === '/console/storage') return storageCenter(page,user,state);
     const free = id => state.available[id];
+    const box=page.closest('.ua');
+    const loadDashboard=async ()=>{
+      const next=await request('dashboard',undefined,true);
+      if (next.user.id!==user.id) throw Error('账号已切换，请刷新页面');
+      return next;
+    };
     const renderList = () => {
+      updateBell(box,state.summary.unread);
       const list = state.instances;
       const running = list.filter(x=>x.on);
       const stats = [['全部实例',list.length,'server'],['运行中',running.length,'activity'],
         ['已关机',list.length-running.length,'stop'],['使用中 GPU',running.reduce((n,x)=>n+x.count,0),'cpu']];
       page.innerHTML = `<div class="ua-stats">${stats.map(([title,value,mark])=>`<a href="#/console/instances">${icon(mark)}<span>${title}<strong>${value}</strong></span></a>`).join('')}</div>
+        ${overview(state)}
         <section><div class="ua-bar"><h2>最近创建 <small>最多显示 4 台</small></h2><a href="#/console/instances">查看全部 →</a></div>
         ${list.length ? `<div class="ua-row ua-labels"><div>实例名称 / 运行镜像</div><div>GPU / 存储</div><div>状态 / 创建时间</div><div>操作</div></div>`+
-          list.slice(0,4).map((x,i)=>`<div class="ua-row">
+          list.slice(0,4).map(x=>`<div class="ua-row">
           <div><strong>${esc(x.name)}</strong><small>${esc(imageLabel(x))}</small></div>
           <div>${nodes[x.node][0]} × ${x.count}<small>${nodes[x.node][4]} · 数据盘 ${Number(x.disk)} GB</small></div>
           <div><span class="ua-status ${x.on?'ua-on':''}">● ${x.on?'运行中':'已关机'}</span><small>${dateLabel(x.createdAt)}</small></div>
-          <div class="ua-ops"><button data-power="${i}">${x.on?'关机':'开机'}</button><button class="ua-release" data-remove="${i}">释放</button></div>
+          <div class="ua-ops"><button data-power="${x.id}">${x.on?'关机':'开机'}</button><button class="ua-release" data-remove="${x.id}">释放</button></div>
         </div>`).join('') : `<div class="ua-empty"><img src="assets/orbit-compute.svg" width="86" height="86" alt=""><h3>还没有模拟实例</h3><p>在算力市场选择 GPU 和镜像，创建你的第一台实例。</p>${link('/console/create','前往算力市场',true)}</div>`}</section>${alertBox}
         <section class="ua-supply"><div class="ua-bar"><h2>算力市场 <small>共享模拟库存</small></h2><a href="#/console/create">全部规格 →</a></div>
           <div class="ua-stock">${nodes.map(([name,ram,,,region,price,total],i)=>`<a href="#/console/create?node=${i}">
@@ -819,19 +927,20 @@
             <div>${free(i)}/${total} 张空闲<small>¥${price.toFixed(2)} / 时</small></div>
           </a>`).join('')}</div></section>`;
     };
-    let busy = false;
+    let busy = false, revision=0;
     async function save(action, data) {
+      revision++;
       if (busy) return;
       busy = true;
       page.inert = true;
       try {
-        state = await request(action, {...data,userId:user.id}, true);
+        await request(action, {...data,userId:user.id}, true);
         if (!page.isConnected) return;
         if (action==='create') location.hash='/console/instances';
-        else renderList();
+        else {state=await loadDashboard();renderList();}
       } catch (err) {
         if (err.status===409 || err.status===404) {
-          try { state = await loadWorkspace(user); if (action!=='create') renderList(); } catch {}
+          try { state = action==='create'?await loadWorkspace(user):await loadDashboard(); if (action!=='create') renderList(); } catch {}
         }
         report(page,err.message);
       } finally { busy=false; page.inert=false; }
@@ -1065,11 +1174,33 @@
     }
     if (path === '/console/create') return market();
     renderList();
+    async function syncDashboard() {
+      if (!page.isConnected) return;
+      if (!busy&&!document.hidden) {
+        const before=revision;
+        try {
+          const next=await loadDashboard();
+          if (!page.isConnected) return;
+          if (before===revision) {
+            if (JSON.stringify(next.instances)===JSON.stringify(state.instances) &&
+                JSON.stringify(next.available)===JSON.stringify(state.available)) {
+              page.querySelector('.nc-overview').outerHTML=overview(next);
+              updateBell(box,next.summary.unread);
+            } else {
+              state=next;
+              renderList();
+            }
+          }
+        } catch {page.querySelector('.nc-sync').textContent='总览未同步，请刷新重试。';}
+      }
+      if (page.isConnected) setTimeout(syncDashboard,15000);
+    }
+    setTimeout(syncDashboard,15000);
     page.onclick = e => {
       const button = e.target.closest('button');
       if (!button) return;
       const {power,remove} = button.dataset;
-      const row = state.instances[power ?? remove];
+      const row = state.instances.find(x=>x.id===(power ?? remove));
       if (!row) return;
       if (power !== undefined) save('power',{id:row.id,on:!row.on});
       else if (confirm(`确定释放「${row.name}」？该模拟实例将从所有设备移除，无法恢复。`)) {
@@ -1103,7 +1234,8 @@
     const security = path === '/console/security', profile = path === '/console/profile';
     let state;
     try {
-      state = path==='/console/billing' ? await request('billing',undefined,true) : await loadWorkspace(user);
+      const endpoint={'/console':'dashboard','/console/billing':'billing','/console/messages':'messages'}[path];
+      state = endpoint ? await request(endpoint,undefined,true) : await loadWorkspace(user);
       if (state.user.id!==user.id) throw Error('账号已切换');
     }
     catch (err) {
@@ -1120,6 +1252,7 @@
       <button id="ua-fold" aria-controls="ua-nav" aria-label="展开或收起侧栏">${icon('menu')}</button>
       <a href="#/" class="ua-logo"><img width="27" height="27" src="assets/star-mark.svg" alt="">智算云创<b>AICloud</b></a>
       <strong>算力控制台</strong><a class="ua-home" href="#/">返回官网</a>
+      <a class="nc-bell" href="#/console/messages" aria-label="消息中心" title="消息中心">${icon('bell')}<span></span></a>
       <a class="ua-identity" href="#/console/profile" aria-label="个人资料">${avatar}<span>${esc(nickname)}</span></a>
       <button id="ua-exit" aria-label="退出登录" title="退出登录">${icon('logout')}</button>
     </div>
@@ -1147,6 +1280,23 @@
     };
     box.querySelector('#ua-refresh').onclick = () => mount(root,path);
     const page = box.querySelector('.ua-page');
+    if (state.summary) updateBell(box,state.summary.unread);
+    else {
+      let badgeVersion=0;
+      const syncBadge=async (periodic=true)=>{
+        const version=++badgeVersion;
+        if (!box.isConnected) return;
+        if (!periodic || !document.hidden) {
+          try {
+            const badge=await request('badge',undefined,true);
+            if (version===badgeVersion && badge.user.id===user.id) updateBell(box,badge.unread);
+          } catch { /* Other controls remain usable during a notification outage. */ }
+        }
+        if (periodic && box.isConnected) setTimeout(syncBadge,60000);
+      };
+      page.addEventListener('inbox-change',()=>syncBadge(false));
+      syncBadge();
+    }
     if (profile) {
       page.innerHTML = `<section><div class="ua-bar"><h2>账号信息</h2></div>
         <form class="ua-form"><div class="ua-person">${avatar}<div><strong>${esc(user.username)}</strong>
@@ -1193,11 +1343,14 @@
           finally { button.disabled = false; }
         };
       }
+    } else if (path==='/console/messages') {
+      messageCenter(page,user,state);
     } else if (path==='/console/billing') {
       billingCenter(page,user,state);
     } else {
       page.innerHTML='<p class="ua-wait">正在同步实例…</p>';
       state = await migrate(user,state,box.querySelector('.ua-notice'));
+      if (path==='/console' && !state.summary && box.isConnected) return mount(root,path);
       if (box.isConnected) simulate(page,user,path,state);
     }
     box.querySelector('#ua-exit').onclick = async () => {

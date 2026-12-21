@@ -44,7 +44,9 @@ class Workspace(unittest.TestCase):
     def test_auth_required(self):
         for action, data in (("workspace", None), ("create", CREATE), ("power", {}),
                              ("release", {}), ("profile", {}), ("import", {}), ("restart", {}),
-                             ("save-image", {}), ("delete-image", {}), ("expand", {}), ("billing", None), ("recharge", {})):
+                             ("save-image", {}), ("delete-image", {}), ("expand", {}), ("billing", None),
+                             ("recharge", {}), ("dashboard", None), ("messages", None), ("badge", None),
+                             ("read-message", {})):
             with self.subTest(action=action):
                 self.request(action, data, status=401)
         cookie = self.register()
@@ -382,6 +384,71 @@ class Workspace(unittest.TestCase):
         order, = self.request("billing", cookie=cookie)[0]["orders"]
         self.assertLess(order["seconds"], 60)
         self.assertTrue(Path(account.DATABASE + ".before-billing").is_file())
+
+    def test_message_reads_are_private_and_persistent(self):
+        alice, bob = self.register(), self.register("second@example.com")
+        fresh = self.request("messages", cookie=alice)[0]
+        system, = fresh["messages"]
+        self.assertEqual(system["kind"], "system")
+        self.assertFalse(system["read"])
+        self.assertEqual(fresh["summary"]["unread"], 1)
+        self.request("read-message", {"id": "all", "userId": self.owners[bob]}, alice, 403)
+        self.request("read-message", {"id": "missing"}, alice, 404)
+        for _ in range(2):
+            result = self.request("read-message", {"id": system["id"]}, alice)[0]
+            self.assertEqual(result["summary"]["unread"], 0)
+            self.assertTrue(result["messages"][0]["read"])
+        account.initialize()
+        second = self.request("login", {"username": "first@example.com", "password": "sample-test-1"})[1]
+        self.assertEqual(self.request("dashboard", cookie=second)[0]["summary"]["unread"], 0)
+        credit = {"amount": 500, "requestId": "b"*32}
+        self.request("recharge", credit, second)
+        self.request("recharge", credit, second)
+        inbox = self.request("messages", cookie=alice)[0]
+        self.assertEqual(inbox["summary"]["unread"], 1)
+        payment, = [m for m in inbox["messages"] if m["kind"] == "recharge"]
+        self.request("read-message", {"id": payment["id"]}, bob, 404)
+        self.assertEqual(self.request("messages", cookie=bob)[0]["summary"]["unread"], 1)
+        self.assertEqual(self.request("read-message", {"id": "all"}, second)[0]["summary"]["unread"], 0)
+        self.assertTrue(all(m["read"] for m in self.request("messages", cookie=alice)[0]["messages"]))
+        self.assertEqual(self.request("badge", cookie=alice)[0]["unread"], 0)
+        self.assertEqual(self.request("badge", cookie=bob)[0]["unread"], 1)
+
+    def test_dashboard_warning_lifecycle(self):
+        cookie = self.register()
+
+        def dashboard(warning):
+            data = self.request("dashboard", cookie=cookie)[0]
+            summary = data["summary"]
+            self.assertEqual(summary["warning"], warning)
+            self.assertEqual(any(m["kind"] == "warning" for m in data["messages"]), bool(warning))
+            self.assertLessEqual(len(data["messages"]), 3)
+            return data
+
+        self.assertEqual(dashboard(None)["instances"], [])
+        iid = self.request("create", CREATE, cookie)[0]["instances"][0]["id"]
+        active = dashboard("empty")
+        self.assertEqual(active["summary"]["hourly"], 3600)
+        self.assertEqual(active["summary"]["current"], active["summary"]["spent"])
+        self.assertTrue(any(m["kind"] == "usage" for m in active["messages"]))
+        self.request("read-message", {"id": "all"}, cookie)
+        self.assertEqual(dashboard("empty")["summary"]["unread"], 0)
+        self.request("recharge", {"amount": 1000, "requestId": "c"*32}, cookie)
+        low = dashboard("low")["summary"]
+        self.assertEqual(low["unread"], 2)
+        self.assertEqual(low["balance"], 1000 - low["spent"])
+        self.request("power", {"id": iid, "on": False}, cookie)
+        stopped = dashboard(None)["summary"]
+        self.assertEqual(stopped["hourly"], 0)
+        self.assertEqual(stopped["current"], 0)
+        self.request("power", {"id": iid, "on": True}, cookie)
+        dashboard("low")
+        self.request("recharge", {"amount": 5000, "requestId": "d"*32}, cookie)
+        final = dashboard(None)
+        inbox = self.request("messages", cookie=cookie)[0]
+        self.assertGreater(len(inbox["messages"]), 3)
+        self.assertEqual(final["summary"]["unread"], inbox["summary"]["unread"])
+        self.assertFalse(any(m["kind"] == "warning" for m in inbox["messages"]))
 
     def test_validation(self):
         cookie = self.register()

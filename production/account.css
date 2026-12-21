@@ -520,3 +520,63 @@
  .fc-values {gap:5px}
  .ua .fc-values button {padding:8px 4px}
 }
+
+.nc-bell {position:relative;padding:7px;border-radius:7px}
+.nc-bell span:not(:empty) {position:absolute;left:18px;top:-2px;background:#e24743;color:white;font:600 11px/17px system-ui;min-width:17px;text-align:center;padding:0 4px;border-radius:10px}
+.nc-overview {display:grid;grid-template-columns:minmax(0,1.6fr) minmax(295px,1fr);gap:14px 18px;margin-bottom:14px}
+.ua .nc-wallet {display:grid;grid-template-columns:1fr 1fr;align-items:center;background:linear-gradient(120deg,#f0f6ff,white 72%);padding:18px 24px;gap:18px;color:#536b8b;font-size:13px}
+.nc-wallet strong {display:block;color:#162d50;font-size:21px;line-height:1.5;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.nc-wallet>div:first-child strong {color:#175ad3;font-size:26px}
+.nc-wallet>div:last-child {grid-row:1;grid-column:2;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.nc-wallet small,.nc-preview small,.nc-message small,.nc-sync {font-size:12px;color:#697e98}
+.nc-overview a,.nc-actions a,.nc-center button {color:#1b5dd1}
+.nc-recent {grid-column:2;grid-row:1}
+.nc-recent .ua-bar {padding:15px 18px}
+.nc-preview {display:flex;align-items:center;gap:9px;padding:14px 17px;font-size:13px}
+.nc-preview:hover,.nc-message.nc-unread {background:#f5f9ff}
+.nc-preview i {width:6px;height:6px;flex:none;border-radius:50%}
+.nc-preview .nc-new {background:#296bea}
+.nc-preview span {flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#263e5c}
+.nc-preview small {flex:none}
+.nc-sync {grid-column:1/-1;text-align:right}
+.nc-warning {display:flex;align-items:center;gap:10px;grid-column:1/-1;background:#fff6e7;color:#934c0b;padding:12px 16px;border-radius:8px;font-size:13px}
+.nc-warning a {margin-left:auto;flex:none}
+.nc-warning svg,.nc-message svg {flex:none}
+.nc-message,.nc-filters,.nc-actions,.nc-filters label {display:flex;align-items:center;gap:16px}
+.nc-message,.nc-filters {padding:18px 22px;border-bottom:1px solid #e6edf6}
+.nc-message>div:first-of-type {flex:1;min-width:0;overflow-wrap:anywhere}
+.nc-message svg {color:#2964d9;width:38px;height:38px;padding:9px;border-radius:10px;background:#e7efff}
+.nc-message[data-kind=warning] svg {background:#fff1d9;color:#b4650a}
+.nc-message[data-kind=recharge] svg {background:#dbf6ef;color:#098166}
+.nc-message h3 {font-size:15px;color:#213956;margin:0;font-weight:500}
+.nc-unread h3 {font-weight:650}
+.nc-unread h3:before {content:"";display:inline-block;background:#2563e6;border-radius:50%;width:7px;height:7px;margin-right:8px}
+.nc-message p {margin:6px 0;color:#5b7088;font-size:13px;line-height:1.7}
+.nc-filters label {gap:7px}
+.ua .nc-filters input {width:16px;height:16px;margin:0;accent-color:#2563eb}
+.nc-focus {box-shadow:inset 3px 0 #2160df}
+.nc-actions,.nc-filters {font-size:13px}
+.nc-actions button:hover,.nc-actions a:hover {text-decoration:underline}
+.nc-more {display:block;margin:15px auto}
+@media(max-width:1120px){
+ .nc-overview {grid-template-columns:minmax(0,1fr)}
+ .nc-recent {grid-column:1;grid-row:auto}
+ .ua .nc-wallet {grid-template-columns:repeat(4,1fr)}
+ .nc-wallet>div:last-child {grid-column:4}
+}
+@media(max-width:820px){
+ .ua .nc-wallet {grid-template-columns:1fr 1fr;padding:15px;gap:12px}
+ .nc-wallet>div:last-child {grid-column:2;gap:6px;flex-direction:column}
+ .nc-wallet strong,.nc-wallet>div:first-child strong {font-size:19px}
+ .nc-message {display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;padding:15px}
+ .nc-actions {grid-column:2}
+ .nc-warning {flex-wrap:wrap}
+ .nc-warning span {flex:1;min-width:70%}
+ .nc-filters {padding:14px}
+ .nc-preview {padding:12px}
+}
+@media(max-width:740px){
+ .ua-top .nc-bell {margin-left:auto}
+ .ua-top .ua-identity {margin-left:0}
+}
+@media(max-width:370px){.ua-top .ua-logo b {display:none}}

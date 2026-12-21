@@ -35,7 +35,9 @@ CODE_KEY = secrets.token_bytes(32)
 codes = {}
 PURPOSES = {"register": "注册账号", "reset": "重置密码", "verify": "验证已有账号邮箱"}
 WORKSPACE_ACTIONS = {"workspace", "profile", "create", "power", "restart", "release", "import",
-                     "save-image", "delete-image", "expand", "billing", "recharge"}
+                     "save-image", "delete-image", "expand", "billing", "recharge",
+                     "dashboard", "messages", "read-message", "badge"}
+WORKSPACE_READS = {"workspace", "billing", "dashboard", "messages", "badge"}
 # Stable indices match the original browser simulation's GPU and image catalogues.
 HOURLY_CENTS = (218, 198, 480, 860, 1080, 1800)
 CAPACITY = (6, 4, 8, 4, 5, 2)
@@ -60,7 +62,8 @@ def initialize():
     with closing(sqlite3.connect(DATABASE)) as db:
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         upgrades = (("rental_profiles", ".before-workspace"), ("instance_boots", ".before-boots"),
-                    ("personal_images", ".before-images"), ("billing_orders", ".before-billing"))
+                    ("personal_images", ".before-images"), ("billing_orders", ".before-billing"),
+                    ("message_reads", ".before-messages"))
         suffix = next((suffix for table, suffix in upgrades if table not in tables), None)
         if "users" in tables and suffix:
             with closing(sqlite3.connect(DATABASE + suffix)) as backup:
@@ -132,6 +135,10 @@ def initialize():
             );
             CREATE UNIQUE INDEX IF NOT EXISTS open_usage ON billing_orders(instance_id)
                 WHERE ended_at IS NULL;
+            CREATE TABLE IF NOT EXISTS message_reads (
+                user_id TEXT NOT NULL REFERENCES users(id), message_id TEXT NOT NULL,
+                PRIMARY KEY(user_id, message_id)
+            );
             COMMIT;
         """)
 
@@ -563,19 +570,63 @@ def billing(db, uid):
             "hourly": hourly, "asOf": now.isoformat()}
 
 
+def inbox(db, user, action, data):
+    uid = user["id"]
+    bill = billing(db, uid)
+    orders = bill.pop("orders")
+    current = sum(o["amount"] for o in orders if not o["endedAt"])
+    warning = None
+    if bill["hourly"] and bill["balance"] < bill["hourly"]:
+        warning = "empty" if bill["balance"] <= 0 else "low"
+    messages = []
+    for order in orders:
+        # Start and settlement have independent receipts, even for a restart.
+        key = order["id"]
+        if order["type"] == "recharge":
+            messages.append(dict(id="credit-" + key, kind="recharge", at=order["createdAt"],
+                                 amount=order["amount"]))
+        else:
+            instance = dict(kind="usage", name=order["name"], instanceId=order["instanceId"])
+            messages.append(dict(instance, id="start-" + key, at=order["createdAt"], hourly=order["hourly"]))
+            if order["endedAt"]:
+                messages.append(dict(instance, id="end-" + key, at=order["endedAt"], amount=order["amount"]))
+    messages.sort(key=lambda item: item["at"], reverse=True)
+    if warning:
+        # A new run, recharge or severity change makes the active alert unread again.
+        messages.insert(0, dict(id=warning + "-" + orders[0]["id"], kind="warning", level=warning))
+    messages.append(dict(id="simulation-v1", kind="system"))
+    if action == "read-message":
+        key = data.get("id")
+        selected = [m for m in messages if key == "all" or key == m["id"]]
+        if not selected:
+            raise Failure(404, "消息不存在或已失效")
+        db.executemany("INSERT OR IGNORE INTO message_reads VALUES (?,?)",
+                       ((uid, m["id"]) for m in selected))
+    seen = {row[0] for row in db.execute("SELECT message_id FROM message_reads WHERE user_id=?", (uid,))}
+    for m in messages:
+        m["read"] = m["id"] in seen
+    unread = sum(not m["read"] for m in messages)
+    if action == "badge":
+        return {"unread": unread}
+    bill.update(current=current, unread=unread, warning=warning)
+    return {"summary": bill, "messages": messages[:3] if action == "dashboard" else messages}
+
+
 def workspace(db, action, data, sid):
     # Serialize inventory checks with writes, including simultaneous power-on requests.
-    db.execute("BEGIN" if action in ("workspace", "billing") else "BEGIN IMMEDIATE")
+    db.execute("BEGIN" if action in WORKSPACE_READS else "BEGIN IMMEDIATE")
     user, _ = authenticate(db, "me", {}, sid)
     if not user:
         raise Failure(401, "登录已失效，请重新登录")
     uid = user["id"]
-    if action not in ("workspace", "billing") and data.get("userId") != uid:
+    if action not in WORKSPACE_READS and data.get("userId") != uid:
         raise Failure(403, "账号已切换，请刷新页面")
-    if action in ("billing", "recharge"):
+    if action == "badge":
+        return user, inbox(db, user, action, data)
+    if action in ("billing", "recharge", "messages", "read-message"):
         if action == "recharge":
             recharge(db, uid, data)
-        result = billing(db, uid)
+        result = billing(db, uid) if action in ("billing", "recharge") else inbox(db, user, action, data)
         profile = db.execute("SELECT nickname FROM rental_profiles WHERE user_id=?", (uid,)).fetchone()
         result["profile"] = {"nickname": profile[0] if profile else ""}
         return user, result
@@ -671,7 +722,8 @@ def workspace(db, action, data, sid):
         entry = dict(row)
         entry["on"] = bool(entry.pop("running"))
         instances.append(entry)
-    return user, {"profile": {"nickname": profile["nickname"] if profile else ""},
+    overview = inbox(db, user, action, data) if action == "dashboard" else {}
+    return user, {**overview, "profile": {"nickname": profile["nickname"] if profile else ""},
                   "imported": bool(profile and profile["imported"]),
                   "importOffset": len(json.loads(profile["pending"])) if profile else 0,
                   "instances": instances, "personalImages": [dict(row) for row in personal],
@@ -714,7 +766,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.path.startswith(PREFIX) or action not in WORKSPACE_ACTIONS.union({
                 "me", "health", "register", "login", "password", "logout", "code", "verify", "reset"}):
             raise Failure(404, "接口不存在")
-        if (self.command == "GET") != (action in ("me", "health", "workspace", "billing")):
+        if (self.command == "GET") != (action in WORKSPACE_READS or action in ("me", "health")):
             raise Failure(405, "请求方式错误")
         data = {}
         if self.command == "POST":
