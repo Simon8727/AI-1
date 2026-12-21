@@ -66,7 +66,7 @@ def initialize():
         upgrades = (("rental_profiles", ".before-workspace"), ("instance_boots", ".before-boots"),
                     ("personal_images", ".before-images"), ("billing_orders", ".before-billing"),
                     ("message_reads", ".before-messages"), ("user_settings", ".before-settings"),
-                    ("agent_keys", ".before-agent"))
+                    ("agent_keys", ".before-agent"), ("mcp_instances", ".before-mcp"))
         suffix = next((suffix for table, suffix in upgrades if table not in tables), None)
         if "users" in tables and suffix:
             with closing(sqlite3.connect(DATABASE + suffix)) as backup:
@@ -158,6 +158,10 @@ def initialize():
                 instance_id TEXT PRIMARY KEY REFERENCES simulated_instances(id),
                 key_id TEXT REFERENCES agent_keys(id), parameters TEXT NOT NULL,
                 environment TEXT NOT NULL, hourly INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS mcp_instances (
+                instance_id TEXT PRIMARY KEY REFERENCES agent_deployments(instance_id),
+                ready INTEGER NOT NULL DEFAULT 0
             );
             COMMIT;
         """)
@@ -698,16 +702,27 @@ def recommend(data, available):
 
 
 def deployments(db, uid, key_id=None, iid=None):
-    rows = db.execute("""SELECT i.id,i.name,i.node,i.gpu_count,i.running,d.environment,d.hourly
+    rows = db.execute("""SELECT i.id,i.name,i.node,i.gpu_count,i.running,d.environment,d.hourly,
+                                i.released_at,m.ready
                          FROM agent_deployments d JOIN simulated_instances i ON i.id=d.instance_id
+                         LEFT JOIN mcp_instances m ON m.instance_id=i.id
                          WHERE i.user_id=? AND (? IS NULL OR d.key_id=?)
                            AND ((? IS NULL AND i.released_at IS NULL) OR i.id=?)
                          ORDER BY i.rowid DESC""", (uid, key_id, key_id, iid, iid))
-    return [dict(id=ident, name=name, gpu=gpu, environment=env, hourly=hourly, on=bool(running),
-                 steps=[f"模拟分配 {gpu} × {count}", "模拟挂载 100 GB 数据盘",
-                        f"模拟加载 {env}", "模拟环境自检通过"])
-            for ident, name, node, count, running, env, hourly in rows
-            for gpu in [GPU_CATALOG[node][0]]]
+    result = []
+    for ident, name, node, count, running, env, hourly, released, setup in rows:
+        gpu = GPU_CATALOG[node][0]
+        steps = [f"模拟分配 {gpu} × {count}", "模拟挂载 100 GB 数据盘"]
+        if setup is None or setup:
+            steps.extend([f"模拟加载 {env}", "模拟环境自检通过"])
+        elif not released:
+            steps.append("等待模拟部署环境")
+        if not running:
+            steps.append("实例已释放" if released else "实例已关机")
+        result.append(dict(id=ident, name=name, gpu=gpu, environment=env, hourly=hourly, on=bool(running),
+                           ready=not released and setup != 0, released=bool(released),
+                           managed=setup is not None, steps=steps))
+    return result
 
 
 def manage_keys(db, uid, action, data):
@@ -737,19 +752,74 @@ def manage_keys(db, uid, action, data):
     return result
 
 
+def change_power(db, uid, instance, action, data):
+    iid = instance["id"]
+    now = datetime.now(timezone.utc).isoformat()
+    if action == "release":
+        running = False
+        db.execute("UPDATE simulated_instances SET running=0,released_at=? WHERE id=? AND user_id=?",
+                   (now, iid, uid))
+    elif action == "restart":
+        if not instance["running"]:
+            raise Failure(409, "已关机的实例无法重启，请先开机")
+        running = True
+    else:
+        running = data.get("on")
+        if type(running) is not bool:
+            raise Failure(400, "请选择开机或关机")
+        if running and not instance["running"] and available_cards(db)[instance["node"]] < instance["gpu_count"]:
+            raise Failure(409, "该节点空闲卡数不足，请稍后再试")
+        db.execute("UPDATE simulated_instances SET running=? WHERE id=? AND user_id=?", (running, iid, uid))
+    if not running or action == "restart":
+        db.execute("UPDATE billing_orders SET ended_at=? WHERE instance_id=? AND ended_at IS NULL", (now, iid))
+    if not running:
+        db.execute("DELETE FROM instance_boots WHERE instance_id=?", (iid,))
+    elif action == "restart" or not instance["running"]:
+        start_usage(db, uid, iid, instance["node"], instance["gpu_count"], now)
+        db.execute("INSERT OR REPLACE INTO instance_boots VALUES (?,?)", (iid, now))
+
+
+def agent_key(db, authorization):
+    match = re.fullmatch(r"Bearer (aiyc_sim_[A-Za-z0-9_-]{43})", authorization or "")
+    user = match and db.execute("""SELECT u.id,u.channel,k.id AS key_id,k.scope,k.hourly_limit
+                                   FROM agent_keys k JOIN users u ON k.user_id=u.id
+                                   WHERE k.digest=? AND k.revoked=0""", (digest(match[1]),)).fetchone()
+    if not user:
+        raise Failure(401, "密钥无效或已撤销")
+    return user
+
+
+def agent_lifecycle(db, uid, key_id, action, iid):
+    if not isinstance(iid, str) or not re.fullmatch("[0-9a-f]{32}", iid):
+        raise Failure(400, "实例编号无效")
+    # A deployment key can only mutate instances it created through MCP.
+    instance = db.execute("""SELECT i.* FROM simulated_instances i
+                             JOIN agent_deployments d ON d.instance_id=i.id
+                             JOIN mcp_instances m ON m.instance_id=i.id
+                             WHERE i.id=? AND i.user_id=? AND d.key_id=?""", (iid, uid, key_id)).fetchone()
+    if not instance:
+        raise Failure(404, "未找到此密钥创建的 MCP 实例")
+    if action == "agent-setup":
+        if instance["released_at"] or not instance["running"]:
+            raise Failure(409, "只有运行中的实例可以部署环境")
+        db.execute("UPDATE mcp_instances SET ready=1 WHERE instance_id=?", (iid,))
+    elif action == "agent-stop" and instance["running"]:
+        change_power(db, uid, instance, "power", {"on": False})
+    elif action == "agent-release" and not instance["released_at"]:
+        if instance["running"]:
+            raise Failure(409, "请先关机再释放实例")
+        change_power(db, uid, instance, "release", {})
+    return {"deployment": deployments(db, uid, key_id, iid)[0]}
+
+
 def agent_action(db, action, data, authorization, sid):
     # A single transaction protects revocation, rate caps, inventory and request replay.
-    db.execute("BEGIN IMMEDIATE" if action == "deploy" else "BEGIN")
+    db.execute("BEGIN" if action in ("recommend", "deployments") else "BEGIN IMMEDIATE")
     if action == "recommend":
         return {"plans": recommend(data, available_cards(db))}
     key_id = None
-    if authorization is not None or action == "deployments":
-        match = re.fullmatch(r"Bearer (aiyc_sim_[A-Za-z0-9_-]{43})", authorization or "")
-        user = match and db.execute("""SELECT u.id,u.channel,k.id AS key_id,k.scope,k.hourly_limit
-                                       FROM agent_keys k JOIN users u ON k.user_id=u.id
-                                       WHERE k.digest=? AND k.revoked=0""", (digest(match[1]),)).fetchone()
-        if not user:
-            raise Failure(401, "密钥无效或已撤销")
+    if authorization is not None or action != "deploy":
+        user = agent_key(db, authorization)
         key_id = user["key_id"]
         if action == "deployments":
             return {"deployments": deployments(db, user["id"], key_id)}
@@ -763,13 +833,19 @@ def agent_action(db, action, data, authorization, sid):
             raise Failure(403, "账号已切换，请刷新页面")
     uid = user["id"]
     if data.get("confirm") is not True:
-        raise Failure(403, "请先确认模拟部署计划")
+        raise Failure(403, "请先确认本次模拟操作")
+    if action in ("agent-setup", "agent-stop", "agent-release"):
+        return agent_lifecycle(db, uid, key_id, action, data.get("id"))
+    if action not in ("agent-create", "deploy"):
+        raise Failure(404, "不支持该操作")
     rid, node = data.get("requestId"), data.get("node")
     if not isinstance(rid, str) or not re.fullmatch("[0-9a-f]{32}", rid) or type(node) is not int or node not in range(len(CAPACITY)):
         raise Failure(400, "部署请求编号或节点无效")
     available = available_cards(db)
     plans = recommend(data, available)
     params = json.dumps([data[k] for k in ("task", "vram", "budget", "count", "node")])
+    if action == "agent-create":
+        params = "mcp:" + params
     request_id = "agent:" + rid
     prior = db.execute("""SELECT i.id,d.key_id,d.parameters FROM simulated_instances i
                           JOIN agent_deployments d ON i.id=d.instance_id
@@ -796,6 +872,8 @@ def agent_action(db, action, data, authorization, sid):
         iid = add_instance(db, user, item, request_id, available)
         db.execute("INSERT INTO agent_deployments VALUES (?,?,?,?,?)",
                    (iid, key_id, params, plan["environment"], plan["hourly"]))
+        if action == "agent-create":
+            db.execute("INSERT INTO mcp_instances(instance_id) VALUES (?)", (iid,))
     return {"deployment": deployments(db, uid, key_id, iid)[0]}
 
 
@@ -873,29 +951,7 @@ def workspace(db, action, data, sid):
                                  WHERE id=? AND user_id=? AND released_at IS NULL""", (iid, uid)).fetchone()
         if not instance:
             raise Failure(404, "实例不存在或已释放")
-        now = datetime.now(timezone.utc).isoformat()
-        if action == "release":
-            running = False
-            db.execute("UPDATE simulated_instances SET running=0,released_at=? WHERE id=? AND user_id=?",
-                       (now, iid, uid))
-        elif action == "restart":
-            if not instance["running"]:
-                raise Failure(409, "已关机的实例无法重启，请先开机")
-            running = True
-        else:
-            running = data.get("on")
-            if type(running) is not bool:
-                raise Failure(400, "请选择开机或关机")
-            if running and not instance["running"] and available_cards(db)[instance["node"]] < instance["gpu_count"]:
-                raise Failure(409, "该节点空闲卡数不足，请稍后再试")
-            db.execute("UPDATE simulated_instances SET running=? WHERE id=? AND user_id=?", (running, iid, uid))
-        if not running or action == "restart":
-            db.execute("UPDATE billing_orders SET ended_at=? WHERE instance_id=? AND ended_at IS NULL", (now, iid))
-        if not running:
-            db.execute("DELETE FROM instance_boots WHERE instance_id=?", (iid,))
-        elif action == "restart" or not instance["running"]:
-            start_usage(db, uid, iid, instance["node"], instance["gpu_count"], now)
-            db.execute("INSERT OR REPLACE INTO instance_boots VALUES (?,?)", (iid, now))
+        change_power(db, uid, instance, action, data)
 
     profile = db.execute("SELECT * FROM rental_profiles WHERE user_id=?", (uid,)).fetchone()
     personal = db.execute("""SELECT p.id,p.name,p.description,i.image,p.source_id AS sourceId,
@@ -905,10 +961,11 @@ def workspace(db, action, data, sid):
                              WHERE p.user_id=? AND p.deleted_at IS NULL ORDER BY p.rowid DESC""", (uid,))
     rows = db.execute("""SELECT i.id,i.name,i.node,i.image,COALESCE(d.disk,i.disk) AS disk,
                                 i.gpu_count AS count,i.running,i.created_at AS createdAt,
-                                p.id AS personalImageId,p.name AS personalImageName,
+                                p.id AS personalImageId,p.name AS personalImageName,mc.ready AS mcpReady,
                                 CASE WHEN running THEN started_at END AS startedAt
                          FROM simulated_instances AS i LEFT JOIN instance_boots b ON b.instance_id=i.id
                          LEFT JOIN expanded_disks d ON d.instance_id=i.id
+                         LEFT JOIN mcp_instances mc ON mc.instance_id=i.id
                          LEFT JOIN instance_images m ON m.instance_id=i.id
                          LEFT JOIN personal_images p ON p.id=m.image_id AND p.user_id=i.user_id
                          WHERE i.user_id=? AND released_at IS NULL
@@ -917,6 +974,10 @@ def workspace(db, action, data, sid):
     for row in rows:
         entry = dict(row)
         entry["on"] = bool(entry.pop("running"))
+        if entry["mcpReady"] is None:
+            del entry["mcpReady"]
+        else:
+            entry["mcpReady"] = bool(entry["mcpReady"])
         instances.append(entry)
     overview = inbox(db, user, action, data) if action == "dashboard" else {}
     return user, {**overview, "profile": {"nickname": profile["nickname"] if profile else ""},
@@ -937,6 +998,84 @@ def agent_assets():
     here = Path(__file__).resolve().parent
     return {"agent.md": (here / "agent.md").read_bytes(),
             "aiyc.py": (here.parent / "cli/aiyc_cli/agent.py").read_bytes()}
+
+
+# Stateless MCP Streamable HTTP, JSON responses only. No browser-session fallback.
+MCP_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
+MCP_SPEC = {
+    "task": {"type": "string", "enum": list(TASK_IMAGES)},
+    "vram": {"type": "integer", "minimum": 1, "maximum": 1024, "description": "单卡最低显存 GB"},
+    "count": {"type": "integer", "enum": [1, 2, 4]},
+    "budget": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "总预算，单位为分/小时，500 表示每小时 5 元"},
+}
+MCP_CONFIRM = {"type": "boolean", "const": True, "description": "仅在用户明确同意本次操作后设为 true"}
+MCP_REF = {"id": {"type": "string", "pattern": "^[0-9a-f]{32}$"}, "confirm": MCP_CONFIRM}
+MCP_TOOLS = {
+    "recommend_gpu": ("recommend", "按任务、单卡显存、卡数和预算查询共享模拟库存。价格为分/小时，免密钥。", MCP_SPEC),
+    "create_instance": ("agent-create", "确认配置和价格后创建并开机，立即模拟计费。重试沿用同一 requestId，之后调用 deploy_environment。",
+                        {**MCP_SPEC, "node": {"type": "integer", "minimum": 0, "maximum": len(CAPACITY)-1},
+                         "requestId": {**MCP_REF["id"], "description": "推荐结果中的 requestId"}, "confirm": MCP_CONFIRM}),
+    "deploy_environment": ("agent-setup", "确认后为运行中的 MCP 实例模拟加载预设镜像并自检，不执行项目代码。", MCP_REF),
+    "list_instances": ("deployments", "列出当前密钥的未释放实例。仅 managed=true 的实例可由 MCP 管理。", {}),
+    "stop_instance": ("agent-stop", "经用户确认后关机，停止模拟计费并归还 GPU，保留数据盘。", MCP_REF),
+    "release_instance": ("agent-release", "仅在用户明确确认释放目标 ID 后使用。永久移除已关机模拟实例和模拟数据盘。", MCP_REF),
+}
+
+
+def mcp_call(params, authorization):
+    name = params.get("name")
+    args = params.get("arguments", {})
+    if not isinstance(name, str) or name not in MCP_TOOLS:
+        raise Failure(400, "未知工具")
+    action, _, fields = MCP_TOOLS[name]
+    if not isinstance(args, dict) or args.keys() != fields.keys():
+        raise Failure(400, "请按工具参数表提供完整参数，不要传入密码或密钥")
+    with closing(sqlite3.connect(DATABASE, timeout=5)) as db, db:
+        db.row_factory = sqlite3.Row
+        result = agent_action(db, action, args, authorization, None)
+    if action == "recommend":
+        result["requestId"] = secrets.token_hex(16)
+    return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}],
+            "structuredContent": result, "isError": False}
+
+
+def mcp_rpc(message, authorization):
+    method, params, rid = message.get("method"), message.get("params", {}), message.get("id")
+    reply = {"jsonrpc": "2.0", "id": rid if type(rid) in (int, str) else None}
+    if message.get("jsonrpc") != "2.0" or not isinstance(method, str) or type(rid) not in (str, int):
+        if ("id" not in message and message.get("jsonrpc") == "2.0" and
+                isinstance(method, str) and method.startswith("notifications/")):
+            return None
+        return dict(reply, error=dict(code=-32600, message="Invalid Request"))
+    if not isinstance(params, dict):
+        return dict(reply, error=dict(code=-32602, message="Invalid params"))
+    if method == "initialize":
+        version = params.get("protocolVersion")
+        result = {"protocolVersion": version if version in MCP_VERSIONS else MCP_VERSIONS[0],
+                  "capabilities": {"tools": {"listChanged": False}},
+                  "serverInfo": {"name": "aiyc-compute", "version": "1.0.0"},
+                  "instructions": "仅模拟。金额为分/小时。操作前请确认目标和费用，释放前须单独确认。不要向工具传递密钥或项目文件。"}
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        tools = []
+        for name, (action, description, fields) in MCP_TOOLS.items():
+            tools.append(dict(name=name, description=description,
+                              inputSchema=dict(type="object", properties=fields, required=list(fields),
+                                               additionalProperties=False),
+                              annotations=dict(readOnlyHint=action in ("recommend", "deployments"),
+                                               destructiveHint=action in ("agent-stop", "agent-release"),
+                                               idempotentHint=True, openWorldHint=False)))
+        result = {"tools": tools}
+    elif method == "tools/call":
+        try:
+            result = mcp_call(params, authorization)
+        except Failure as exc:
+            result = {"isError": True, "content": [{"type": "text", "text": exc.message}]}
+    else:
+        return dict(reply, error=dict(code=-32601, message="Method not found"))
+    return dict(reply, result=result)
+
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1002,6 +1141,29 @@ class Handler(BaseHTTPRequestHandler):
             "id": user["id"], "username": user["username"], "channel": user["channel"],
             "createdAt": user["created_at"], "emailVerified": email_verified}}, token
 
+    def handle_mcp(self):
+        if self.headers.get("Origin") not in (None, ORIGIN):
+            raise Failure(403, "请求来源无效")
+        if self.command != "POST":
+            self.send_response(405)
+            self.send_header("Allow", "POST")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.headers.get("MCP-Protocol-Version", "2025-03-26") not in MCP_VERSIONS:
+            raise Failure(400, "不支持的 MCP 版本")
+        throttle(("mcp-ip", self.headers.get("X-Real-IP", self.client_address[0])), 240)
+        try:
+            message = self.read_json(require_origin=False)
+        except (ValueError, RecursionError):
+            return self.reply(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
+        result = mcp_rpc(message, self.headers.get("Authorization"))
+        if result is not None:
+            return self.reply(200, result)
+        self.send_response(202)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
         path = self.path.partition("?")[0]
         if self.command == "GET" and path in (PREFIX + "agent.md", PREFIX + "aiyc.py"):
@@ -1018,6 +1180,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(content)
             return
         try:
+            if path == PREFIX + "mcp":
+                return self.handle_mcp()
             response, token = self.dispatch()
         except Failure as exc:
             self.reply(exc.status, {"error": exc.message})

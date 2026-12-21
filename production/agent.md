@@ -2,6 +2,62 @@
 
 仅限模拟租赁。用户可直接打开 https://zjyccloud.com/#/console/agent 选卡。无需登录即可推荐。确认后创建的模拟实例会占用平台共享模拟库存并产生模拟账单，不涉及真实 GPU、付款、远程执行或文件上传。
 
+## 使用远程 MCP Server
+
+服务地址为 `https://zjyccloud.com/account-api/mcp`，协议为 Streamable HTTP。已接入 MCP 的客户端直接调用工具即可，不必安装 Python CLI。推荐与工具发现公开可用。仅需选卡时可以省略鉴权设置。需要操作实例时，请在[密钥管理](https://zjyccloud.com/#/console/keys)创建独立的模拟部署密钥，按需限制总小时价。由用户将它安全注入客户端进程的 `AIYC_AGENT_KEY` 环境变量，重启客户端使配置生效。不要把密钥发到聊天中、写进仓库或放进工具参数。不要在未受信任的项目中加载 MCP 配置。
+
+### Codex
+
+在终端运行下列命令。若已有同名服务，请先检查现有配置。
+
+```bash
+codex mcp add aiyc --url https://zjyccloud.com/account-api/mcp --bearer-token-env-var AIYC_AGENT_KEY
+```
+
+### Claude Code
+
+将 aiyc 条目合并到可信项目的 `.mcp.json`，在 `/mcp` 中检查连接。
+
+```json
+{
+  "mcpServers": {
+    "aiyc": {
+      "type": "http",
+      "url": "https://zjyccloud.com/account-api/mcp",
+      "headers": {"Authorization": "Bearer ${AIYC_AGENT_KEY}"}
+    }
+  }
+}
+```
+
+### Cursor
+
+将以下条目合并到 `.cursor/mcp.json`，在 MCP 设置中启用服务。
+
+```json
+{
+  "mcpServers": {
+    "aiyc": {
+      "url": "https://zjyccloud.com/account-api/mcp",
+      "headers": {"Authorization": "Bearer ${env:AIYC_AGENT_KEY}"}
+    }
+  }
+}
+```
+
+配置说明见 [Codex](https://developers.openai.com/codex/mcp/)、[Claude Code](https://code.claude.com/docs/en/mcp)、[Cursor](https://cursor.com/docs/context/mcp)。
+
+### 调用顺序与确认
+
+1. 调用 `recommend_gpu`，例如 `{"task":"image","vram":24,"count":1,"budget":500}`。预算和返回的 hourly 均为**分/小时**，500 表示 5 元/小时。支持 train、inference、image 和 finetune。仅在本地分析项目，不发送代码或凭据。
+2. 展示选中的型号、卡数、镜像、总时价与预估费用。用户同意后调用 `create_instance`，保留原始四个参数，追加选定的整数 node、推荐返回的 requestId 和 `confirm: true`。超时重试必须沿用同一 requestId。实例开机立即计入模拟账单。
+3. 按用户授权调用 `deploy_environment`，传入 `{"id":"返回的实例 ID","confirm":true}`，核对 ready 和 steps。仅加载模拟预设环境，不运行用户代码。失败时检查实例是否仍在计费。
+4. 调用 `list_instances`，参数为 `{}`，列出此密钥创建的未释放实例。仅 managed 为 true 的实例支持 MCP 操作。其他密钥、网页或旧版 CLI 创建的实例不受该工具控制。
+5. 用户要求关机时调用 `stop_instance`，参数为 id 和 confirm。关机停止模拟计费并保留配置。
+6. **释放前单独确认实例 ID 及移除数据盘的后果**。仅在关机后调用 `release_instance`，参数为 id 和 confirm。通过返回的 released 字段及实例列表核实。撤销密钥不会关机，仍可在网页管理实例。
+
+保留客户端的写操作审批。confirm 是调用方声明，不能代替用户授权。密钥错误、额度不足、缺货或审批被拒时，应报告原因，禁止自动放宽预算、切换身份或重复创建。
+
 ## 1. 先了解项目
 
 在用户授权的项目目录中检查依赖清单、框架、模型规模、精度和任务目标。不要执行项目脚本，不要读取或上传密钥、源码、数据集。询问用户单卡最低显存、卡数和每小时总预算，说明不确定的估算依据。多卡显存不能直接当作单卡显存。

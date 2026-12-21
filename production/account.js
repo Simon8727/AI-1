@@ -482,7 +482,7 @@
     const tabs = {detail:'实例详情', monitor:'资源监控', ssh:'SSH 连接', lab:'JupyterLab'};
     const operations = {start:'开机',stop:'关机',restart:'重启',release:'释放'};
     const byId = id => state.instances.find(x=>x.id===id);
-    const status = x => `<span class="ix-status ${x.on?'ix-on':''}">${x.on?'运行中':'已关机'}</span>`;
+    const status = x => `${x.mcpReady===false?'<small>MCP · 待部署环境</small>':''}<span class="ix-status ${x.on?'ix-on':''}">${x.on?'运行中':'已关机'}</span>`;
     function runtime(x) {
       if (!x.on) return '已停止';
       if (!x.startedAt) return '暂无记录';
@@ -491,7 +491,7 @@
     }
     const tools = (x,inner=false) => Object.entries(tabs).map(([key,label])=>
       `<button data-action="${key}" ${inner?'aria-pressed="'+(key===tab)+'"':''}
-        ${!x.on && ['ssh','lab'].includes(key)?'disabled title="请先开机"':''}>
+        ${(!x.on||x.mcpReady===false) && ['ssh','lab'].includes(key)?'disabled title="请先开机并完成环境部署"':''}>
         ${icon({detail:'list',monitor:'chart',ssh:'terminal',lab:'book'}[key])}${label}</button>`).join('');
     page.innerHTML = `<section class="ix-list">
       <div class="ix-bar"><div class="ix-filters"></div>
@@ -539,7 +539,7 @@
     function details(x) {
       const [gpu,ram,cpu,mem,region,rate] = nodes[x.node], host = hosts[x.node];
       return `<dl class="ix-spec">${[
-        ['实例 ID',x.id],['主机',region+' · '+host.code],['GPU',gpu+' × '+x.count+'（单卡 '+ram+' GB）'],
+        ['实例 ID',x.id],...(x.mcpReady===undefined?[]:[['MCP 模拟环境',x.mcpReady?'已就绪':'待部署']]),['主机',region+' · '+host.code],['GPU',gpu+' × '+x.count+'（单卡 '+ram+' GB）'],
         ['处理器',host.cpu+' · '+cpu*x.count+' 核'],['内存',mem*x.count+' GB'],['网络带宽',host.network],
         ['系统盘 / 数据盘','30 GB / '+x.disk+' GB'],['镜像',imageLabel(x)],['创建时间',dateLabel(x.createdAt)],
         ['本次开机',x.on?(x.startedAt?dateLabel(x.startedAt):'暂无记录'):'已关机'],
@@ -1398,7 +1398,7 @@
   }
 
 
-  const agentPrompt='请阅读 https://zjyccloud.com/account-api/agent.md，在本地分析我的项目和依赖，先问清预算，推荐合适的 GPU 和镜像并说明每小时费用。不要上传源码或密钥，等我确认具体方案后再模拟创建实例、部署环境并核对结果。';
+  const agentPrompt='请阅读 https://zjyccloud.com/account-api/agent.md，优先使用已配置的 aiyc MCP 工具。在本地分析我的项目和依赖，先问清预算，推荐合适的 GPU 和镜像并说明每小时费用。不要上传源码或密钥，等我确认具体方案后再模拟创建实例、部署环境并核对结果。释放前须另行确认。';
   async function copyAgent(button,value) {
     const original=button.textContent;
     try {
@@ -1433,7 +1433,7 @@
         <label>并发上限（元 / 小时）<input name="limit" type="number" min="0.01" step="0.01" max="10000" value="5" disabled required></label>
         <button class="ua-btn ua-primary">创建密钥</button>
       </form>
-      <p class="ag-note">只读密钥可查询推荐，不能部署。部署密钥可查询自己创建的实例，新增部署时按运行实例合计小时价限额。撤销不会关闭已有实例。</p>
+      <p class="ag-note">只读密钥可查询推荐，不能部署。部署密钥可查询自己创建的实例，并可部署、关机及释放本密钥通过 MCP 创建的实例。新增部署时按运行实例合计小时价限额。撤销不会关闭已有实例。</p>
       ${alertBox}<div class="ag-keys"></div>
       <dialog class="ix-dialog ds-dialog" aria-label="保存新密钥"></dialog></section>`;
     const form=page.querySelector('form'), f=form.elements, list=page.querySelector('.ag-keys'), dialog=page.querySelector('dialog');
@@ -1477,10 +1477,33 @@
     render(state.keys);
   }
 
+  function mcpSetup(root) {
+    const url='https://zjyccloud.com/account-api/mcp';
+    const configs=[
+      ['Codex','在终端中运行，重启 Codex 后检查 MCP 工具列表。',
+        'codex mcp add aiyc --url '+url+' --bearer-token-env-var AIYC_AGENT_KEY'],
+      ['Claude Code','合并到可信项目的 .mcp.json，在 /mcp 中检查连接。',
+        JSON.stringify({mcpServers:{aiyc:{type:'http',url,headers:{Authorization:'Bearer ${AIYC_AGENT_KEY}'}}}},null,2)],
+      ['Cursor','合并到 .cursor/mcp.json，在 MCP 设置中启用服务。',
+        JSON.stringify({mcpServers:{aiyc:{url,headers:{Authorization:'Bearer ${env:AIYC_AGENT_KEY}'}}}},null,2)]
+    ];
+    const tabs=root.querySelectorAll('[data-client]');
+    function select(i) {
+      tabs.forEach((b,n)=>b.setAttribute('aria-pressed',i===n));
+      root.querySelector('p').textContent=configs[i][1];
+      root.querySelector('pre').textContent=configs[i][2];
+    }
+    tabs.forEach((b,i)=>b.onclick=()=>select(i));
+    root.querySelector('[data-config]').onclick=e=>copyAgent(e.currentTarget,root.querySelector('pre').textContent);
+    root.querySelector('[data-url]').onclick=e=>copyAgent(e.currentTarget,url);
+    select(0);
+  }
+
+
   function agentCenter(page,state) {
     const login='/login?next=%2Fconsole%2Fagent';
     const user=state?.user;
-    const steps=d=>`<div class="ag-run"><strong>${esc(d.name)} · ${esc(d.gpu)}</strong> <span>${d.on?'运行中':'已关机'}</span>
+    const steps=d=>`<div class="ag-run"><strong>${esc(d.name)} · ${esc(d.gpu)}</strong> <span>${d.on?'运行中':'已关机'}${d.managed?(d.ready?' · MCP 环境已就绪':' · MCP 待部署环境'):''}</span>
       <small>${esc(d.environment)} · ${money(d.hourly)}/时</small>
       <ol>${d.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></div>`;
     page.innerHTML=`<div class="ag">
@@ -1492,6 +1515,15 @@
           <a href="#/console/keys">API Key 管理 →</a></nav>
         <details><summary>使用 Python CLI</summary><p>下载 aiyc.py，检查脚本后，使用 Python 3.10+ 运行，将下方的点替换为项目目录。推荐无需授权，部署时通过本机隐藏输入提供密钥。</p>
           <code>python aiyc.py recommend --project . --vram 24 --budget 5</code></details>
+      </section>
+      <section class="ag-mcp">
+        <div class="ua-bar"><h2>MCP Server <small>远程接入 · 无需安装 CLI</small></h2><button data-url>复制服务地址</button></div>
+        <div class="ag-connect">
+          <div class="ag-clients"><button data-client>Codex</button><button data-client>Claude Code</button><button data-client>Cursor</button></div>
+          <p></p>
+          <div><pre></pre><button data-config class="ua-btn">复制配置</button></div>
+          <small>仅选卡可省略鉴权。管理模拟实例请创建<a href="#/console/keys">部署密钥</a>，在客户端环境中设置 AIYC_AGENT_KEY。请勿在聊天或配置文件里粘贴密钥。创建后即开始模拟计费，先关机再确认释放。</small>
+        </div>
       </section>
       <section><div class="ua-bar"><h2>智能选卡 <small>按显存、余卡和预算匹配</small></h2></div>
         <form class="ag-form">
@@ -1507,6 +1539,7 @@
         <div class="ag-log">${state?.deployments.map(steps).join('')||'<p class="ag-note">确认方案后创建模拟实例，按镜像演示环境配置和检查。不会执行代码或产生真实费用。</p>'}</div>
       </section></div>`;
     const form=page.querySelector('form'),f=form.elements,plans=page.querySelector('.ag-plans');
+    mcpSetup(page.querySelector('.ag-mcp'));
     const log=page.querySelector('.ag-log');
     // Carry only non-sensitive form values across the same-tab sign-in.
     let preferred=null;
