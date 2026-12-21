@@ -178,11 +178,32 @@ class Workspace(unittest.TestCase):
         final, _ = self.request("import", {"instances": [LEGACY], "offset": 99, "final": True}, cookie)
         self.assertEqual(len(final["instances"]), 100)
 
+    def test_market_configurations(self):
+        cookie = self.register()
+        for image in range(8):
+            config = dict(name=f"训练-{image}", node=2, image=image, disk=(50,100,200,500)[image%4],
+                          count=(1,2,4,8)[image%4], requestId=f"market-create-{image:04}")
+            result, _ = self.request("create", config, cookie)
+            saved = self.workspace(cookie)["instances"][0]
+            for field in ("disk", "count", "name", "node", "image"):
+                self.assertEqual(saved[field], config[field])
+            self.assertEqual(result["available"][2], 8 - config["count"])
+            self.request("release", {"id": saved["id"]}, cookie)
+
+    def test_inventory_changed_before_confirmation(self):
+        first, second = self.register(), self.register("other@example.com")
+        self.assertEqual(self.workspace(second)["available"][5], 2)
+        created, _ = self.request("create", CREATE, first)
+        self.request("create", CREATE, second, 409)
+        self.assertEqual(self.workspace(second)["instances"], [])
+        self.request("release", {"id": created["instances"][0]["id"]}, first)
+        self.assertEqual(len(self.request("create", CREATE, second)[0]["instances"]), 1)
+
     def test_validation(self):
         cookie = self.register()
         for key, value in (("requestId", "short"), ("requestId", "a"*65), ("requestId", "!"*16),
                            ("count", 3), ("count", True), ("disk", 42), ("node", -1),
-                           ("node", 6), ("image", 4), ("image", False), ("name", "x"*49)):
+                           ("node", 6), ("image", 8), ("image", False), ("name", "x"*49)):
             with self.subTest(key=key, value=value):
                 self.request("create", {**CREATE, key: value}, cookie, 400)
         for nickname in (" ", None, "x"*25):

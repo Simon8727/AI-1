@@ -15,7 +15,24 @@
     ['A100 SXM', 80, 24, 112, '北京', 10.8, 5],
     ['H100 SXM', 80, 32, 128, '深圳', 18, 2]
   ];
-  const images = ['PyTorch 2.4.1 · CUDA 12.4', 'ComfyUI · FLUX.1', 'LLaMA-Factory · Python 3.11', 'Ubuntu 22.04 · CUDA 12.4'];
+  const hosts = [
+    ['HZ-01','AMD EPYC 7K62','1 Gbps'], ['BJ-01','Intel Xeon 8352V','1 Gbps'],
+    ['SZ-01','AMD EPYC 7543','2 Gbps'], ['HZ-02','AMD EPYC 9654','2 Gbps'],
+    ['BJ-02','Intel Xeon 8468','5 Gbps'], ['SZ-02','AMD EPYC 9654','10 Gbps']
+  ].map(([code,cpu,network])=>({code,cpu,network,disk:500}));
+  // Stable catalogue order preserves existing instance image references.
+  const environments = [
+    ['PyTorch','2.4.1 · Python 3.11 · CUDA 12.4'],
+    ['ComfyUI','FLUX.1 · Python 3.11 · CUDA 12.4'],
+    ['LLaMA-Factory','0.9.1 · Python 3.11 · CUDA 12.4'],
+    ['Ubuntu','22.04 · Python 3.10 · CUDA 12.4'],
+    ['PyTorch','2.6.0 · Python 3.12 · CUDA 12.6'],
+    ['Ubuntu','24.04 · Python 3.12 · CUDA 12.8'],
+    ['ComfyUI','SDXL · Python 3.10 · CUDA 12.1'],
+    ['LLaMA-Factory','0.9.3 · Python 3.12 · CUDA 12.6']
+  ];
+  const descriptions = {PyTorch:'模型训练与推理',Ubuntu:'自定义开发环境',ComfyUI:'图像生成工作流','LLaMA-Factory':'大语言模型微调'};
+  const images = environments.map(([family,version])=>family+' '+version);
   const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   const icon = name => window.AIYC.icon(name, 18);
   const link = (to, label, primary=false) => `<a href="#${to}" class="ua-btn${primary?' ua-primary':''}">${label}</a>`;
@@ -212,48 +229,216 @@
         if (action==='create') location.hash='/console/instances';
         else renderList();
       } catch (err) {
-        if ((err.status===409 || err.status===404) && action!=='create') {
-          try { state = await loadWorkspace(user); renderList(); } catch {}
+        if (err.status===409 || err.status===404) {
+          try { state = await loadWorkspace(user); if (action!=='create') renderList(); } catch {}
         }
         report(page,err.message);
       } finally { busy=false; page.inert=false; }
     }
-    function market(count=1, model='全部') {
-      page.innerHTML = `<section><div class="ua-bar"><h2>选择 GPU</h2><div class="ua-ops">
-        <select aria-label="GPU 型号" id="ua-model">${['全部',...nodes.map(n=>n[0])].map(v=>`<option value="${v}" ${model===v?'selected':''}>${v==='全部'?'全部型号':v}</option>`).join('')}</select>
-        <select aria-label="GPU 数量" id="ua-count">${[1,2,4,8].map(v=>`<option value="${v}" ${count===v?'selected':''}>${v} 卡</option>`).join('')}</select></div></div>
-        ${nodes.map(([gpu,ram,cpu,mem,region,price],i)=>model!=='全部' && model!==gpu?'':`<div class="ua-row">
-          <div><strong>${gpu} · ${ram} GB</strong><small>${region} · 空闲 ${free(i)} 张</small></div>
-          <div>${cpu*count} 核 · ${mem*count} GB<small>CPU / 内存</small></div>
-          <b>¥${(price*count).toFixed(2)} / 时</b>
-          <button class="ua-btn" data-gpu="${i}" ${count>free(i)?'disabled':''}>${count>free(i)?'卡数不足':'选择镜像'}</button>
-        </div>`).join('')}</section>`;
-      const quantity = page.querySelector('#ua-count'), type = page.querySelector('#ua-model');
-      quantity.onchange = type.onchange = () => market(+quantity.value,type.value);
-      page.querySelectorAll('[data-gpu]').forEach(button => button.onclick = () => {
-        const id = +button.dataset.gpu;
-        const [gpu,ram,,,region,price] = nodes[id];
-        page.innerHTML = `<section><div class="ua-bar"><h2>配置模拟实例</h2><button id="ua-back">重新选卡</button></div>
-          <form class="ua-form"><h3>${gpu} × ${count} · ${region}</h3><p>单卡显存 ${ram} GB · 模拟单价 ¥${(price*count).toFixed(2)} / 小时</p>
-          <label>运行镜像<select name="image">${images.map((v,i)=>`<option value="${i}">${v}</option>`).join('')}</select></label>
-          <label>数据盘<select name="disk">${[50,100,200,500].map(v=>`<option value="${v}">${v} GB</option>`).join('')}</select></label>
-          <label>实例名称<input name="instance" maxlength="48" placeholder="留空自动生成，请勿填写个人信息"></label>${alertBox}
-          <button class="ua-btn ua-primary">创建模拟实例并开机</button></form></section>`;
-        page.querySelector('#ua-back').onclick = () => market(count,model);
-        let requestId = crypto.randomUUID();
-        page.querySelector('form').oninput = () => { requestId = crypto.randomUUID(); };
-        page.querySelector('form').onsubmit = e => {
-          e.preventDefault();
-          const data = new FormData(e.target);
-          save('create',{node:id,count,image:+data.get('image'),disk:+data.get('disk'),name:data.get('instance').trim() || 'gpu-'+requestId.slice(0,6),requestId});
-        };
-        window.scrollTo(0,0);
+    const initialNode = new URLSearchParams(location.hash.split('?')[1]).get('node');
+    const defaultFilters = {region:'全部', model:'全部', ram:'全部', count:1, stocked:false, sort:'default'};
+    let filters = {...defaultFilters, model:/^[0-5]$/.test(initialNode) ? nodes[+initialNode][0] : '全部'};
+
+    function market() {
+      const {region,model,ram,count,stocked,sort} = filters;
+      const unique = index => [...new Set(nodes.map(n => n[index]))];
+      const options = (key,label,values,suffix='') => `
+        <div class="gm-group" role="group" aria-label="${label}"><span>${label}</span><div>
+          ${values.map(v => `<button data-filter="${key}" data-value="${v}" aria-pressed="${filters[key]===v}">${v}${v==='全部'?'':suffix}</button>`).join('')}
+        </div></div>`;
+      const matches = nodes.map((_,id)=>id).filter(id => {
+        const n = nodes[id];
+        return (region==='全部'||n[4]===region) && (model==='全部'||n[0]===model)
+          && (ram==='全部'||ram===n[1]) && (!stocked||free(id)>=count);
       });
+      if (sort!=='default') matches.sort((a,b)=>(nodes[a][5]-nodes[b][5])*(sort==='asc'?1:-1));
+
+      function hostRow(id) {
+        const [gpu,vram,cores,memory,city,price,total] = nodes[id];
+        const host = hosts[id], left = free(id), ready = left >= count;
+        return `<div class="gm-host">
+          <div class="gm-grid">
+            <div class="gm-model"><strong>${gpu}</strong><small>${vram} GB 显存 · ${city}</small></div>
+            <div>${cores*count} 核 · ${memory*count} GB<small>${host.cpu}</small></div>
+            <div>50 GB 起<small>可扩至 ${host.disk} GB</small></div>
+            <div class="gm-stock ${ready?'':'gm-low'}">${left} / ${total} 张空闲
+              <div aria-hidden="true">${Array.from({length:total},(_,n)=>`<i${n<left?' class="gm-free"':''}></i>`).join('')}</div>
+            </div>
+            <div class="gm-price"><strong>¥${(price*count).toFixed(2)}</strong> / 时<small>¥${price.toFixed(2)} × ${count} 卡</small></div>
+            <div class="gm-act">
+              <button class="ua-btn ${ready?'ua-primary':''}" data-gpu="${id}" ${ready?'':'disabled'}>${ready?'选择主机':'卡数不足'}</button>
+              <button class="gm-more" aria-expanded="false" aria-controls="gm-detail-${id}">主机详情</button>
+            </div>
+          </div>
+          <div class="gm-detail" id="gm-detail-${id}" hidden>
+            <span>主机编号 <b>${host.code}</b></span><span>网络带宽 <b>${host.network}</b></span>
+            <span>单卡配套 <b>${cores} 核 CPU · ${memory} GB 内存</b></span>
+            <span>单卡显存 <b>${vram} GB</b></span>
+          </div>
+        </div>`;
+      }
+
+      page.innerHTML = `<section class="gm-filters" aria-label="筛选主机">
+        ${options('region','所在地区',['全部',...unique(4)])}
+        ${options('model','GPU 型号',['全部',...unique(0)])}
+        ${options('ram','单卡显存',['全部',...unique(1).sort((a,b)=>a-b)],' GB')}
+        ${options('count','GPU 数量',[1,2,4,8],' 卡')}
+        <button class="gm-reset" data-reset>重置筛选</button>
+      </section>
+      <section class="gm-results">
+        <div class="ua-bar">
+          <h2 aria-live="polite">主机列表 <small>共 ${matches.length} 台 · 模拟按量计费</small></h2>
+          <div class="gm-tools">
+            <label><input type="checkbox" ${stocked?'checked':''}>只看有货</label>
+            <select aria-label="价格排序">${[['default','默认排序'],['asc','价格从低到高'],['desc','价格从高到低']].map(([key,label])=>
+              `<option value="${key}" ${sort===key?'selected':''}>${label}</option>`).join('')}</select>
+          </div>
+        </div>
+        ${matches.length ? `<div class="gm-grid gm-head"><div>GPU / 地区</div><div>CPU / 内存</div><div>数据盘</div><div>空闲 / 总量</div><div>模拟价格</div><div>操作</div></div>
+        ${matches.map(hostRow).join('')}` :
+        '<div class="ua-empty"><h3>没有符合条件的主机</h3><p>试试其他地区、型号或卡数。</p><button class="ua-btn" data-reset>清空筛选</button></div>'}
+      </section>`;
+
+      page.querySelectorAll('[data-filter]').forEach(button => button.onclick = () => {
+        const {filter,value} = button.dataset;
+        filters[filter] = value!=='全部' && (filter==='ram'||filter==='count') ? Number(value) : value;
+        market();
+        page.querySelector(`[data-filter="${filter}"][aria-pressed="true"]`).focus({preventScroll:true});
+      });
+      page.querySelectorAll('[data-reset]').forEach(button => button.onclick = () => {
+        filters = {...defaultFilters};
+        market();
+      });
+      page.querySelector('.gm-tools input').onchange = e => { filters.stocked = e.target.checked; market(); };
+      page.querySelector('.gm-tools select').onchange = e => { filters.sort = e.target.value; market(); };
+      page.querySelectorAll('.gm-more').forEach(button => button.onclick = () => {
+        const detail = page.querySelector('#'+button.getAttribute('aria-controls'));
+        detail.hidden = !detail.hidden;
+        button.setAttribute('aria-expanded', String(!detail.hidden));
+      });
+      page.querySelectorAll('[data-gpu]').forEach(button => button.onclick = () => configure(+button.dataset.gpu,count));
     }
-    if (path === '/console/create') {
-      const selected = new URLSearchParams(location.hash.split('?')[1]).get('node');
-      return market(1, /^[0-5]$/.test(selected) ? nodes[selected][0] : '全部');
+
+    function configure(id, initialCount) {
+      const [gpu,ram,cores,memory,region,rate] = nodes[id];
+      const host = hosts[id];
+      const heading = page.closest('.ua-content').querySelector('h1');
+      heading.textContent = '创建实例';
+      const refresh = page.closest('.ua-content').querySelector('#ua-refresh');
+      refresh.hidden = true;
+      const choices = (name,values,unit,selected) => values.map(v=>
+        `<label><input type="radio" name="${name}" value="${v}" ${v===selected?'checked':''}><span>${v} ${unit}</span></label>`).join('');
+      page.innerHTML = `<form class="gc-build">
+        <div class="gc-main">
+          <section>
+            <div class="ua-bar"><h2>主机配置</h2><button type="button" id="gc-back">← 重新选卡</button></div>
+            <div class="gc-pad">
+              <div class="gc-host">${icon('cpu')}<strong>${gpu}</strong>单卡 ${ram} GB <span>${region} · ${host.code}</span></div>
+              <div class="gc-line"><b>GPU 数量</b><div class="gc-choices">${choices('count',[1,2,4,8],'卡',initialCount)}</div><small id="gc-free"></small></div>
+              <p id="gc-spec"></p>
+            </div>
+          </section>
+          <section>
+            <div class="ua-bar"><h2>运行镜像</h2><small>已匹配 Python 与 CUDA 版本</small></div>
+            <div class="gc-pad">
+              <div class="gc-tabs">${['基础镜像','社区镜像'].map((v,i)=>`<button type="button" data-group="${i}" aria-pressed="${!i}">${v}</button>`).join('')}</div>
+              <div class="gc-images"></div>
+              <label class="gc-version">环境版本<select name="image"></select></label>
+            </div>
+          </section>
+          <section>
+            <div class="ua-bar"><h2>存储与命名</h2></div>
+            <div class="gc-pad">
+              <div class="gc-line"><b>数据盘</b><div class="gc-choices">${choices('disk',[50,100,200,500],'GB',50)}</div></div>
+              <small>系统盘 30 GB，数据盘最多 ${host.disk} GB。本次模拟不另计存储费用。</small>
+              <label class="gc-name">实例名称<input name="instance" maxlength="48" placeholder="留空自动命名，最多 48 个字符"></label>
+            </div>
+          </section>
+        </div>
+        <section class="gc-summary">
+          <div class="ua-bar"><h2>配置确认</h2><span>按量模拟</span></div>
+          <div class="gc-pad">
+            <dl aria-live="polite"></dl>
+            <div class="gc-rate"></div>
+            <label class="gc-hours">预计使用<input type="number" min="1" max="720" step="1" required name="hours" value="1">小时</label>
+            <div class="gc-total">预估费用 <strong></strong></div>
+            <small>时长仅用于估算，不会自动关机。模拟实例不扣费。</small>
+            ${alertBox}
+            <button class="ua-btn ua-primary" type="submit">创建模拟实例并开机</button>
+            <div class="gc-progress" role="status" hidden>正在核对库存并创建实例…</div>
+          </div>
+        </section>
+      </form>`;
+      const form = page.querySelector('form'), fields = form.elements;
+      const submit = form.querySelector('[type=submit]');
+      const progress = form.querySelector('.gc-progress');
+      const back = form.querySelector('#gc-back');
+      back.onclick = () => {
+        filters.count = +fields.count.value;
+        heading.textContent='算力市场';
+        refresh.hidden=false;
+        market();
+        window.scrollTo(0,0);
+      };
+      let requestId = crypto.randomUUID();
+      const versions = family => {
+        fields.image.innerHTML = environments.map(([name,version],i)=>name===family
+          ? `<option value="${i}">${version}</option>`:'').join('');
+      };
+      function chooseGroup(group) {
+        const families = group ? ['ComfyUI','LLaMA-Factory'] : ['PyTorch','Ubuntu'];
+        form.querySelectorAll('[data-group]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.group===group)));
+        form.querySelector('.gc-images').innerHTML = families.map((v,i)=>`<label>
+          <input name="family" type="radio" value="${v}" ${i?'':'checked'}>
+          <span>${icon(group?'spark':'cube')}<strong>${v}</strong><small>${descriptions[v]}</small></span></label>`).join('');
+        versions(families[0]);
+      }
+      function update() {
+        const n = +fields.count.value, disk = +fields.disk.value;
+        const cents = Math.round(rate*100)*n;
+        const cpu = `${cores*n} 核 · ${memory*n} GB 内存`;
+        for (const el of fields.count) el.disabled = +el.value > free(id);
+        form.querySelector('#gc-free').textContent = `空闲 ${free(id)} 张`;
+        form.querySelector('#gc-spec').textContent = `${host.cpu} · ${cpu}`;
+        const [family,version] = environments[+fields.image.value];
+        form.querySelector('dl').innerHTML = [
+          ['主机',region+' · '+host.code],['GPU',gpu+' × '+n],['CPU / 内存',cpu],
+          ['运行镜像',family],['环境',version],['数据盘',disk+' GB']
+        ].map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
+        form.querySelector('.gc-rate').textContent = `¥${rate.toFixed(2)} × ${n} 卡 = ¥${(cents/100).toFixed(2)} / 小时`;
+        form.querySelector('.gc-total strong').textContent = fields.hours.validity.valid
+          ? '¥'+(cents*fields.hours.valueAsNumber/100).toFixed(2) : '—';
+        submit.disabled = n > free(id);
+      }
+      chooseGroup(0);
+      update();
+      form.querySelectorAll('[data-group]').forEach(button => button.onclick=()=>{
+        if (button.getAttribute('aria-pressed')==='true') return;
+        chooseGroup(+button.dataset.group);
+        requestId = crypto.randomUUID();
+        update();
+      });
+      form.oninput = e => {
+        if (e.target.name==='family') versions(e.target.value);
+        if (e.target.name!=='hours') requestId=crypto.randomUUID();
+        update();
+      };
+      form.onsubmit = async e => {
+        e.preventDefault();
+        if (busy || submit.disabled) return;
+        form.querySelector('.ua-notice').textContent='';
+        progress.hidden=false;
+        submit.disabled=true;
+        await save('create',{node:id,count:+fields.count.value,image:+fields.image.value,disk:+fields.disk.value,
+          name:fields.instance.value.trim() || 'gpu-'+requestId.slice(0,6),requestId});
+        if (form.isConnected && location.hash.split('?')[0]==='#/console/create') {
+          progress.hidden=true;
+          update();
+        }
+      };
+      window.scrollTo(0,0);
     }
+    if (path === '/console/create') return market();
     renderList();
     page.onclick = e => {
       const button = e.target.closest('button');

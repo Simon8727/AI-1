@@ -37,6 +37,7 @@ PURPOSES = {"register": "注册账号", "reset": "重置密码", "verify": "验�
 WORKSPACE_ACTIONS = {"workspace", "profile", "create", "power", "release", "import"}
 # Stable indices match the original browser simulation's GPU and image catalogues.
 CAPACITY = (6, 4, 8, 4, 5, 2)
+IMAGE_IDS = range(8)  # Append only. Stored instances use the index in account.js.
 INSTANCE_LIMIT = 100
 
 
@@ -361,7 +362,7 @@ def checked_name(value, limit):
 def spec(data):
     if not isinstance(data, dict):
         raise Failure(400, "实例格式错误")
-    fields = {"node": range(len(CAPACITY)), "image": range(4),
+    fields = {"node": range(len(CAPACITY)), "image": IMAGE_IDS,
               "disk": (50, 100, 200, 500), "count": (1, 2, 4, 8)}
     for key, options in fields.items():
         if type(data.get(key)) is not int or data[key] not in options:
