@@ -6,6 +6,7 @@
     ['/console/instances', '我的实例', 'server'],
     ['/console/images', '镜像中心', 'layers'],
     ['/console/storage', '存储管理', 'database'],
+    ['/console/billing', '费用中心', 'wallet'],
     ['/console/profile', '个人资料', 'user'],
     ['/console/security', '账号安全', 'shield']
   ];
@@ -521,7 +522,7 @@
             <div><b>${gpu} × ${x.count}</b><small>单卡 ${ram} GB · ${cpu*x.count} 核 · ${mem*x.count} GB 内存</small></div>
             <div>${esc(x.personalImageName || images[x.image].split(' · ')[0])}<small>数据盘 ${x.disk} GB · ${environments[x.image][1].split(' · ').pop()}</small></div>
             <div>${x.on?'运行时长 <span data-clock>'+runtime(x)+'</span>':'已关机'}<small>创建于 ${dateLabel(x.createdAt)}</small></div>
-            <div>¥${(rate*x.count).toFixed(2)} / 时<small>模拟单价</small></div>
+            <div>¥${(rate*x.count).toFixed(2)} / 时<small><a href="#/console/billing?instance=${x.id}">查看账单 →</a></small></div>
           </div>
           <div class="ix-actions"><div class="ix-tools">${tools(x)}</div>
             <div class="ix-power"><button data-storage="save" ${x.on?'disabled title="请先关机再保存镜像"':''}>保存镜像</button>
@@ -661,6 +662,135 @@
       if (page.isConnected) setTimeout(syncStatus,15000);
     }
     setTimeout(syncStatus,15000);
+  }
+
+
+  function billingCenter(page,user,bill) {
+    const money = cents => (cents<0?'−':'')+'¥'+(Math.abs(cents)/100).toFixed(2);
+    const time = value => new Date(value).toLocaleString('zh-CN',{hour12:false});
+    const duration = s => [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':');
+    const status = o => o.type==='recharge'?'已到账':o.endedAt?'已结算':'计费中';
+    const gpu = o => nodes[o.node][0]+' × '+o.count;
+    const query = new URLSearchParams(location.hash.split('?')[1]);
+    let index=0, revision=0;
+    page.innerHTML=`<div class="fc">
+      <section class="fc-stats">
+        <div>模拟账户余额<strong></strong><button class="ua-btn ua-primary" data-pay>模拟充值</button></div>
+        <div>累计充值<strong></strong></div><div>累计消费<strong></strong></div><div>当前每小时费用<strong></strong></div>
+      </section>
+      <div class="fc-note">按开机秒数模拟计费，每段费用四舍五入到分。关机或释放即停计，重启另起一单。余额可为负，不会自动停机。<span></span></div>
+      <section>
+        <div class="fc-tabs"><button>消费明细</button><button>订单管理</button></div>
+        <div class="fc-filter"><input type="search" aria-label="搜索账单" placeholder="搜索实例名称、实例 ID 或订单号">
+          <select aria-label="订单状态"></select><select aria-label="时间范围"><option value="0">全部时间</option><option value="7">近 7 天</option><option value="30">近 30 天</option></select>
+        </div>
+        <div class="fc-rows"></div>
+        <div class="fc-foot"><span></span><button data-prev>上一页</button><button data-next>下一页</button></div>
+      </section>
+      <dialog class="ix-dialog ds-dialog"></dialog>
+    </div>`;
+    const root=page.firstElementChild, get=q=>root.querySelector(q);
+    const search=get('input'),[filter,range]=root.querySelectorAll('select'),dialog=get('dialog');
+    const tabs=root.querySelectorAll('.fc-tabs button');
+    const notice=page.parentElement.querySelector('.ua-notice');
+    search.value=query.get('instance')||'';
+    function render() {
+      const {balance,credited,spent,hourly,orders,asOf}=bill;
+      root.querySelectorAll('.fc-stats strong').forEach((el,i)=>el.textContent=money([balance,credited,spent,hourly][i]));
+      get('.fc-note span').textContent='更新于 '+time(asOf);
+      const term=search.value.trim().toLowerCase();
+      const all=tabs[1].getAttribute('aria-pressed')==='true';
+      const matches=orders.filter(o=>(all||o.type==='usage') && (!filter.value||status(o)===filter.value)
+        && (!+range.value||Date.parse(asOf)-Date.parse(o.createdAt)<=+range.value*86400000)
+        && [o.id,o.name,o.instanceId].some(x=>x&&x.toLowerCase().includes(term)));
+      const last=Math.max(0,Math.ceil(matches.length/10)-1);
+      index=Math.min(index,last);
+      get('.fc-rows').innerHTML=matches.length?`<div class="fc-row fc-label"><span>${all?'订单类型 / 订单号':'实例 / 规格'}</span><span>开始时间 / 时长</span><span>状态</span><span>${all?'收支金额':'消费金额'}</span><span>操作</span></div>`+
+        matches.slice(index*10,index*10+10).map(o=>{
+          const pay=o.type==='recharge';
+          return `<div class="fc-row">
+            <div><b>${pay?'模拟充值':esc(o.name)}</b><small>${all?o.id:gpu(o)+' · '+o.instanceId.slice(0,8)}</small></div>
+            <div>${dateLabel(o.createdAt)}<small>${pay?'账户余额':duration(o.seconds)+' · '+money(o.hourly)+'/时'}</small></div>
+            <span class="fc-state" data-live="${!o.endedAt}">${status(o)}</span>
+            <b class="${pay?'fc-in':''}">${pay?'+':all?'−':''}${money(o.amount)}</b>
+            <button data-order="${o.id}">详情</button></div>`;
+        }).join(''):`<div class="ua-empty">${term||filter.value||+range.value?'没有符合条件的记录':'暂无'+(all?'订单':'消费记录')+'。开机后会自动生成模拟计费订单。'}</div>`;
+      get('.fc-foot span').textContent=`共 ${matches.length} 条 · ${index+1} / ${last+1} 页`;
+      get('[data-prev]').disabled=index===0;
+      get('[data-next]').disabled=index===last;
+    }
+    function selectTab(i) {
+      tabs.forEach((b,n)=>b.setAttribute('aria-pressed',n===i));
+      filter.innerHTML='<option value="">全部状态</option><option>计费中</option><option>已结算</option>'+(i?'<option>已到账</option>':'');
+      index=0;
+      render();
+    }
+    tabs.forEach((b,i)=>b.onclick=()=>selectTab(i));
+    get('.fc-filter').oninput=()=>{index=0;render();};
+    get('[data-prev]').onclick=()=>{index--;render();};
+    get('[data-next]').onclick=()=>{index++;render();};
+    function open(title,body) {
+      dialog.innerHTML=`<div class="ix-head"><h2>${title}</h2><button aria-label="关闭">${icon('x')}</button></div><div class="ix-pane">${body}</div>`;
+      dialog.setAttribute('aria-label',title);
+      dialog.querySelector('button').onclick=()=>dialog.close();
+      dialog.showModal();
+    }
+    get('.fc-rows').onclick=e=>{
+      const o=bill.orders.find(x=>x.id===e.target.closest('button')?.dataset.order);
+      if (!o) return;
+      const usage=o.type==='usage';
+      const rows=[['订单号',o.id],['状态',status(o)],['创建时间',time(o.createdAt)]];
+      if (usage) rows.push(['实例',o.name],['实例 ID',o.instanceId],['GPU',gpu(o)],['结束时间',o.endedAt?time(o.endedAt):'截至 '+time(bill.asOf)],
+        ['计费计算',money(o.hourly)+' / 小时 × '+o.seconds+' 秒 ÷ 3600']);
+      rows.push([usage?'模拟消费':'模拟到账',money(o.amount)]);
+      open(usage?'实例计费详情':'充值订单详情',`<dl>${rows.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`);
+    };
+    get('[data-pay]').onclick=()=>{
+      open('模拟充值',`<form>
+        <div class="fc-values">${[50,100,200,500].map(v=>`<button class="ua-btn" type="button">${v} 元</button>`).join('')}</div>
+        <label>充值金额（元）<input type="number" min="1" max="10000" step="0.01" value="100" required></label>
+        <p>单次 1 至 10,000 元。仅增加模拟余额，无需支付，不能提现或抵扣真实费用。</p>
+        ${alertBox}<div class="ix-confirm-actions"><button class="ua-btn ua-primary">确认模拟充值</button></div></form>`);
+      const form=dialog.querySelector('form'),input=form.querySelector('input');
+      const key=crypto.randomUUID().replaceAll('-','');
+      form.querySelectorAll('[type=button]').forEach(b=>b.onclick=()=>{input.value=parseInt(b.textContent,10);});
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        if (form.inert) return;
+        const amount=Math.round(input.valueAsNumber*100);
+        dialog.inert=true;
+        form.inert=true;
+        dialog.oncancel=e=>e.preventDefault();
+        revision++;
+        try {
+          const updated=await request('recharge',{amount,userId:user.id,requestId:key},true);
+          if (!page.isConnected) return;
+          bill=updated;
+          dialog.close();
+          search.value='';
+          range.value='0';
+          selectTab(1);
+          notice.textContent='模拟充值 '+money(amount)+' 已到账，未发生真实支付。';
+        } catch(err) {report(form,err.message);}
+        finally {dialog.inert=false;form.inert=false;dialog.oncancel=null;}
+      };
+    };
+    selectTab(query.get('tab')==='orders'?1:0);
+    async function refresh() {
+      if (!page.isConnected) return;
+      if (!dialog.open && !document.hidden) {
+        const current=revision;
+        try {
+          const updated=await request('billing',undefined,true);
+          if (!page.isConnected || current!==revision) return;
+          if (updated.user.id!==user.id) return mount(page.closest('main'),'/console/billing');
+          bill=updated;
+          render();
+        } catch {get('.fc-note span').textContent='更新失败，请刷新重试';}
+      }
+      if (page.isConnected) setTimeout(refresh,15000);
+    }
+    setTimeout(refresh,15000);
   }
 
 
@@ -842,7 +972,7 @@
             <div class="gc-rate"></div>
             <label class="gc-hours">预计使用<input type="number" min="1" max="720" step="1" required name="hours" value="1">小时</label>
             <div class="gc-total">预估费用 <strong></strong></div>
-            <small>时长仅用于估算，不会自动关机。模拟实例不扣费。</small>
+            <small>时长仅用于估算，不会自动关机。开机后按秒计入模拟账单。</small>
             ${alertBox}
             <button class="ua-btn ua-primary" type="submit">创建模拟实例并开机</button>
             <div class="gc-progress" role="status" hidden>正在核对库存并创建实例…</div>
@@ -972,7 +1102,10 @@
 
     const security = path === '/console/security', profile = path === '/console/profile';
     let state;
-    try { state = await loadWorkspace(user); }
+    try {
+      state = path==='/console/billing' ? await request('billing',undefined,true) : await loadWorkspace(user);
+      if (state.user.id!==user.id) throw Error('账号已切换');
+    }
     catch (err) {
       box.innerHTML = '<p class="ua-wait">加载控制台失败。<button>重新连接</button></p>';
       box.querySelector('button').onclick = () => mount(root,path);
@@ -981,7 +1114,7 @@
     if (!box.isConnected) return;
     user = state.user;
     box.classList.add('ua-desk');
-    const nickname = state.profile.nickname || user.username.split('@')[0];
+    const nickname = state.profile?.nickname || user.username.split('@')[0];
     const avatar = `<span class="ua-avatar">${esc(Array.from(nickname)[0].toUpperCase())}</span>`;
     box.innerHTML = `<div class="ua-top">
       <button id="ua-fold" aria-controls="ua-nav" aria-label="展开或收起侧栏">${icon('menu')}</button>
@@ -996,7 +1129,7 @@
     <div class="ua-content"><div class="ua-heading"><h1>${routes.find(x=>x[0]===path)[1]}</h1>
       <div class="ua-ops"><button class="ua-btn" id="ua-refresh" title="刷新" aria-label="刷新">${icon('refresh')}</button>
       ${!security && !profile && path!=='/console/create'?link('/console/create','＋ 创建实例',true):''}</div></div>
-      ${alertBox}${security||profile?'':'<div class="ua-tip">模拟租赁 · 使用共享模拟库存，不占用真实 GPU，不产生费用。实例随账号同步。</div>'}
+      ${alertBox}${security||profile?'':'<div class="ua-tip">模拟租赁 · 使用共享模拟库存，不占用真实 GPU，不产生真实费用。实例随账号同步。</div>'}
       <div class="ua-page"></div></div></div>`;
     const fold = box.querySelector('#ua-fold');
     const collapse = value => {
@@ -1060,6 +1193,8 @@
           finally { button.disabled = false; }
         };
       }
+    } else if (path==='/console/billing') {
+      billingCenter(page,user,state);
     } else {
       page.innerHTML='<p class="ua-wait">正在同步实例…</p>';
       state = await migrate(user,state,box.querySelector('.ua-notice'));

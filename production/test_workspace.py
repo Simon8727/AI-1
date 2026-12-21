@@ -44,7 +44,7 @@ class Workspace(unittest.TestCase):
     def test_auth_required(self):
         for action, data in (("workspace", None), ("create", CREATE), ("power", {}),
                              ("release", {}), ("profile", {}), ("import", {}), ("restart", {}),
-                             ("save-image", {}), ("delete-image", {}), ("expand", {})):
+                             ("save-image", {}), ("delete-image", {}), ("expand", {}), ("billing", None), ("recharge", {})):
             with self.subTest(action=action):
                 self.request(action, data, status=401)
         cookie = self.register()
@@ -325,6 +325,63 @@ class Workspace(unittest.TestCase):
             self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
             self.assertEqual(db.execute("SELECT id FROM simulated_instances").fetchone()[0],
                              state["instances"][0]["id"])
+
+    def test_recharge_isolated_and_idempotent(self):
+        alice, bob = self.register(), self.register("second@example.com")
+        body = {"amount": 1055, "requestId": "a"*32}
+        for bad in (True, -10, 99, 1000001, 200.5, "500"):
+            self.request("recharge", {**body, "amount": bad}, alice, 400)
+        self.request("recharge", {**body, "requestId": ""}, alice, 400)
+        self.request("recharge", {**body, "userId": self.owners[bob]}, alice, 403)
+        with ThreadPoolExecutor(2) as pool:
+            for result in pool.map(lambda _: self.request("recharge", body, alice)[0], range(2)):
+                self.assertEqual(result["balance"], 1055)
+                self.assertEqual(len(result["orders"]), 1)
+        self.request("recharge", {**body, "amount": 200}, alice, 409)
+        self.assertEqual(self.request("billing", cookie=bob)[0]["orders"], [])
+        self.assertEqual(self.request("recharge", body, bob)[0]["credited"], 1055)
+
+    def test_simulated_usage(self):
+        alice, bob = self.register(), self.register("second@example.com")
+        def bill():
+            return self.request("billing", cookie=alice)[0]
+        iid = self.request("create", CREATE, alice)[0]["instances"][0]["id"]
+        ref = {"id": iid}
+        self.request("create", CREATE, alice)
+        self.request("power", {**ref, "on": True}, alice)
+        self.assertEqual(len(bill()["orders"]), 1)
+        self.assertEqual(bill()["hourly"], 3600)
+        with closing(sqlite3.connect(account.DATABASE)) as db, db:
+            db.execute("UPDATE billing_orders SET created_at='2020-01-01T00:00:00+00:00' WHERE instance_id=?", (iid,))
+        self.request("restart", ref, alice)
+        first = bill()["orders"][1]
+        self.assertTrue(first["endedAt"])
+        self.assertEqual(first["amount"], first["seconds"])
+        self.assertGreater(first["amount"], 0)
+        self.request("power", {**ref, "on": False}, alice)
+        stopped = bill()
+        self.assertEqual(stopped["hourly"], 0)
+        self.assertEqual(stopped["balance"], -stopped["spent"])
+        self.request("power", {**ref, "on": True}, alice)
+        self.request("release", ref, alice)
+        account.initialize()
+        final = bill()
+        self.assertEqual(final["orders"][1:], stopped["orders"])
+        self.assertTrue(all(x["endedAt"] for x in final["orders"]))
+        self.assertEqual(final["hourly"], 0)
+        self.assertEqual(self.request("billing", cookie=bob)[0]["orders"], [])
+
+    def test_billing_upgrade(self):
+        cookie = self.register()
+        self.request("create", CREATE, cookie)
+        with closing(sqlite3.connect(account.DATABASE)) as db, db:
+            db.execute("DROP TABLE billing_orders")
+            db.execute("UPDATE instance_boots SET started_at='2020-01-01T00:00:00+00:00'")
+        account.initialize()
+        account.initialize()
+        order, = self.request("billing", cookie=cookie)[0]["orders"]
+        self.assertLess(order["seconds"], 60)
+        self.assertTrue(Path(account.DATABASE + ".before-billing").is_file())
 
     def test_validation(self):
         cookie = self.register()

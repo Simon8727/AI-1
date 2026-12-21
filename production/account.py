@@ -35,8 +35,9 @@ CODE_KEY = secrets.token_bytes(32)
 codes = {}
 PURPOSES = {"register": "注册账号", "reset": "重置密码", "verify": "验证已有账号邮箱"}
 WORKSPACE_ACTIONS = {"workspace", "profile", "create", "power", "restart", "release", "import",
-                     "save-image", "delete-image", "expand"}
+                     "save-image", "delete-image", "expand", "billing", "recharge"}
 # Stable indices match the original browser simulation's GPU and image catalogues.
+HOURLY_CENTS = (218, 198, 480, 860, 1080, 1800)
 CAPACITY = (6, 4, 8, 4, 5, 2)
 IMAGE_IDS = range(8)  # Append only. Stored instances use the index in account.js.
 INSTANCE_LIMIT = 100
@@ -59,7 +60,7 @@ def initialize():
     with closing(sqlite3.connect(DATABASE)) as db:
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         upgrades = (("rental_profiles", ".before-workspace"), ("instance_boots", ".before-boots"),
-                    ("personal_images", ".before-images"))
+                    ("personal_images", ".before-images"), ("billing_orders", ".before-billing"))
         suffix = next((suffix for table, suffix in upgrades if table not in tables), None)
         if "users" in tables and suffix:
             with closing(sqlite3.connect(DATABASE + suffix)) as backup:
@@ -122,8 +123,27 @@ def initialize():
                 instance_id TEXT PRIMARY KEY REFERENCES simulated_instances(id),
                 disk INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS billing_orders (
+                id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+                instance_id TEXT REFERENCES simulated_instances(id),
+                hourly INTEGER NOT NULL, credit INTEGER NOT NULL,
+                created_at TEXT NOT NULL, ended_at TEXT, request_id TEXT,
+                UNIQUE(user_id,request_id)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS open_usage ON billing_orders(instance_id)
+                WHERE ended_at IS NULL;
             COMMIT;
         """)
+
+        # Start existing rentals at rollout, never backdate charges to the original boot.
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            now = datetime.now(timezone.utc).isoformat()
+            for iid, uid, node, count in db.execute("""
+                    SELECT id,user_id,node,gpu_count FROM simulated_instances i
+                    WHERE running=1 AND released_at IS NULL AND NOT EXISTS
+                    (SELECT 1 FROM billing_orders WHERE instance_id=i.id AND ended_at IS NULL)"""):
+                start_usage(db, uid, iid, node, count, now)
 
 
 class Failure(Exception):
@@ -410,6 +430,8 @@ def add_instance(db, user, item, request_id, available, migrating=False):
         VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
         (iid, user["id"], request_id, user["channel"], item["name"], node,
          item["image"], item["disk"], count, running, created))
+    if running:
+        start_usage(db, user["id"], iid, node, count, created)
     if running and not migrating:
         db.execute("INSERT INTO instance_boots VALUES (?,?)", (iid, created))
     if item.get("personalImageId"):
@@ -492,15 +514,71 @@ def image_or_storage(db, action, uid, data):
         raise Failure(409, "已存在同名镜像，请更换名称")
 
 
+def start_usage(db, uid, iid, node, count, now):
+    db.execute("""INSERT INTO billing_orders(id,user_id,instance_id,hourly,credit,created_at)
+                  VALUES (?,?,?,?,0,?)""", (secrets.token_hex(12), uid, iid, HOURLY_CENTS[node] * count, now))
+
+
+def recharge(db, uid, data):
+    amount, key = data.get("amount"), data.get("requestId")
+    if type(amount) is not int or not 100 <= amount <= 1000000:
+        raise Failure(400, "模拟充值金额须为 1 至 10000 元")
+    if not isinstance(key, str) or not re.fullmatch("[a-f0-9]{32}", key):
+        raise Failure(400, "充值请求编号无效")
+    prior = db.execute("SELECT credit FROM billing_orders WHERE user_id=? AND request_id=?", (uid, key)).fetchone()
+    if prior:
+        if prior[0] != amount:
+            raise Failure(409, "该请求编号已用于其他充值金额")
+        return
+    now = datetime.now(timezone.utc).isoformat()
+    db.execute("""INSERT INTO billing_orders(id,user_id,hourly,credit,created_at,ended_at,request_id)
+                  VALUES (?,?,0,?,?,?,?)""", (secrets.token_hex(12), uid, amount, now, now, key))
+
+
+def billing(db, uid):
+    now = datetime.now(timezone.utc)
+    orders = []
+    credited = spent = hourly = 0
+    rows = db.execute("""SELECT o.id,o.instance_id AS instanceId,o.hourly,o.credit,o.created_at AS createdAt,
+                                o.ended_at AS endedAt,i.name,i.node,i.gpu_count AS count
+                         FROM billing_orders o LEFT JOIN simulated_instances i
+                         ON i.id=o.instance_id AND i.user_id=o.user_id
+                         WHERE o.user_id=? ORDER BY o.rowid DESC""", (uid,))
+    for row in rows:
+        item = dict(row)
+        credit = item.pop("credit")
+        if credit:
+            item.update(type="recharge", amount=credit)
+            credited += credit
+        else:
+            end = datetime.fromisoformat(item["endedAt"]) if item["endedAt"] else now
+            seconds = max(0, int((end - datetime.fromisoformat(item["createdAt"])).total_seconds()))
+            amount = (seconds * item["hourly"] + 1800) // 3600
+            item.update(type="usage", seconds=seconds, amount=amount)
+            spent += amount
+            if not item["endedAt"]:
+                hourly += item["hourly"]
+        orders.append(item)
+    return {"orders": orders, "credited": credited, "spent": spent, "balance": credited - spent,
+            "hourly": hourly, "asOf": now.isoformat()}
+
+
 def workspace(db, action, data, sid):
     # Serialize inventory checks with writes, including simultaneous power-on requests.
-    db.execute("BEGIN" if action == "workspace" else "BEGIN IMMEDIATE")
+    db.execute("BEGIN" if action in ("workspace", "billing") else "BEGIN IMMEDIATE")
     user, _ = authenticate(db, "me", {}, sid)
     if not user:
         raise Failure(401, "登录已失效，请重新登录")
     uid = user["id"]
-    if action != "workspace" and data.get("userId") != uid:
+    if action not in ("workspace", "billing") and data.get("userId") != uid:
         raise Failure(403, "账号已切换，请刷新页面")
+    if action in ("billing", "recharge"):
+        if action == "recharge":
+            recharge(db, uid, data)
+        result = billing(db, uid)
+        profile = db.execute("SELECT nickname FROM rental_profiles WHERE user_id=?", (uid,)).fetchone()
+        result["profile"] = {"nickname": profile[0] if profile else ""}
+        return user, result
     if action in ("profile", "import"):
         db.execute("INSERT OR IGNORE INTO rental_profiles(user_id) VALUES (?)", (uid,))
     if action in ("save-image", "delete-image", "expand"):
@@ -564,9 +642,12 @@ def workspace(db, action, data, sid):
             if running and not instance["running"] and available_cards(db)[instance["node"]] < instance["gpu_count"]:
                 raise Failure(409, "该节点空闲卡数不足，请稍后再试")
             db.execute("UPDATE simulated_instances SET running=? WHERE id=? AND user_id=?", (running, iid, uid))
+        if not running or action == "restart":
+            db.execute("UPDATE billing_orders SET ended_at=? WHERE instance_id=? AND ended_at IS NULL", (now, iid))
         if not running:
             db.execute("DELETE FROM instance_boots WHERE instance_id=?", (iid,))
         elif action == "restart" or not instance["running"]:
+            start_usage(db, uid, iid, instance["node"], instance["gpu_count"], now)
             db.execute("INSERT OR REPLACE INTO instance_boots VALUES (?,?)", (iid, now))
 
     profile = db.execute("SELECT * FROM rental_profiles WHERE user_id=?", (uid,)).fetchone()
@@ -633,7 +714,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.path.startswith(PREFIX) or action not in WORKSPACE_ACTIONS.union({
                 "me", "health", "register", "login", "password", "logout", "code", "verify", "reset"}):
             raise Failure(404, "接口不存在")
-        if (self.command == "GET") != (action in ("me", "health", "workspace")):
+        if (self.command == "GET") != (action in ("me", "health", "workspace", "billing")):
             raise Failure(405, "请求方式错误")
         data = {}
         if self.command == "POST":
