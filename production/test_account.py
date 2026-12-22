@@ -72,7 +72,7 @@ class Accounts(unittest.TestCase):
         self.assertEqual(self.request("health")[0], {"ok": True})
         body, first = self.request("register", {**creds, "code": self.issue(creds["email"])})
         self.assertTrue(body["user"]["emailVerified"])
-        self.assertEqual(set(body["user"]), {"id", "username", "createdAt", "channel", "emailVerified"})
+        self.assertEqual(set(body["user"]), {"id", "username", "createdAt", "channel", "emailVerified", "isAdmin"})
         self.assertEqual(body["user"]["channel"], "zjyccloud")
         account.initialize()
         self.assertEqual(self.request("me", cookie=first)[0], body)

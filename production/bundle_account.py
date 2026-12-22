@@ -6,6 +6,11 @@ import sys
 def build():
     root = Path(__file__).resolve().parent
     source = (root / "account.py").read_bytes()
+    admin = (root / "admin_backend.py").read_bytes()
+    marker = b"from admin_backend import admin_request"
+    if source.count(marker) != 1:
+        raise ValueError("Missing admin import")
+    source = source.replace(marker, admin)
     assets = {"agent.md": (root / "agent.md").read_bytes(),
               "aiyc.py": (root.parent / "cli/aiyc_cli/agent.py").read_bytes()}
     compile(assets["aiyc.py"], "aiyc.py", "exec")

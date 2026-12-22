@@ -1,0 +1,154 @@
+"""Administrator HTTP integration with disposable accounts, SQLite and mocked email."""
+from contextlib import closing
+import hashlib
+import json
+import sqlite3
+import unittest
+from unittest.mock import patch
+
+import account
+import test_agent
+
+
+ADMIN = "super@example.com"
+MEMBER = "member@example.com"
+PASSWORD = "sample-test-1"
+
+
+class AdminAPI(unittest.TestCase):
+    setUpClass = classmethod(test_agent.AgentAPI.setUpClass.__func__)
+    tearDownClass = classmethod(test_agent.AgentAPI.tearDownClass.__func__)
+    request = test_agent.AgentAPI.request
+    issue = test_agent.AgentAPI.issue
+    owner = test_agent.AgentAPI.owner
+    cli = test_agent.AgentAPI.cli
+    key = test_agent.AgentAPI.key
+    plan = test_agent.AgentAPI.plan
+
+    def setUp(self):
+        test_agent.AgentAPI.setUp(self)
+        binding = patch.object(account, "ADMIN_EMAIL_HASH", hashlib.sha256(ADMIN.encode()).hexdigest())
+        binding.start()
+        self.addCleanup(binding.stop)
+
+    def users(self):
+        self.aid, self.admin = self.owner(ADMIN.upper())
+        self.uid, self.member = self.owner(MEMBER)
+
+    def view(self, view, **params):
+        return self.request("admin", dict(userId=self.aid, view=view, **params), self.admin)[0]
+
+    def act(self, action, **changes):
+        data = dict(userId=self.aid, action=action, target=self.uid, reason="test operation")
+        return self.request("admin-action", {**data, **changes}, self.admin)[0]
+
+    def test_unverified_address_cannot_administer(self):
+        with closing(sqlite3.connect(account.DATABASE)) as db, db:
+            db.execute("INSERT INTO users VALUES (?,?,?,?,?,?)",
+                       ("old", ADMIN, bytes(16), account.derive(PASSWORD, bytes(16)),
+                        "zjyccloud", "2026-01-01T00:00:00+00:00"))
+        account.initialize()
+        creds = dict(email=ADMIN, password=PASSWORD)
+        body, old = self.request("login", creds)
+        self.assertFalse(body["user"].get("isAdmin"))
+        self.request("admin", dict(userId="old", view="overview"), old, 403)
+        _, cookie = self.request("login", creds)
+        code = self.issue(ADMIN, "verify", cookie)
+        result, _ = self.request("verify", dict(code=code), cookie)
+        self.assertTrue(result["user"]["isAdmin"])
+        self.assertIsNone(self.request("me", cookie=old)[0]["user"])
+
+    def test_existing_verified_account_promoted_once(self):
+        with patch.object(account, "ADMIN_EMAIL_HASH", "0" * 64):
+            uid, cookie = self.owner(ADMIN)
+        # Recreate the pre-admin schema inside the disposable database.
+        with closing(sqlite3.connect(account.DATABASE)) as db, db:
+            db.executescript("DROP TABLE admin_roles; DROP TABLE banned_users; "
+                             "DROP TABLE login_events; DROP TABLE admin_audit;")
+        account.initialize()
+        with closing(sqlite3.connect(account.DATABASE + ".before-admin")) as backup:
+            self.assertEqual(backup.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+            self.assertEqual(backup.execute("SELECT id FROM users").fetchall(), [(uid,)])
+            self.assertEqual(backup.execute("SELECT user_id FROM sessions").fetchall(), [(uid,)])
+        self.assertIsNone(self.request("me", cookie=cookie)[0]["user"])
+        result, cookie = self.request("login", dict(email=ADMIN, password=PASSWORD))
+        self.assertTrue(result["user"]["isAdmin"])
+        account.initialize()
+        self.request("admin", dict(userId=uid, view="overview"), cookie)
+
+    def test_authorization_and_protection(self):
+        self.users()
+        self.assertTrue(self.request("me", cookie=self.admin)[0]["user"]["isAdmin"])
+        self.assertFalse(self.request("me", cookie=self.member)[0]["user"].get("isAdmin"))
+        action = dict(userId=self.aid, action="ban", target=self.uid, reason="test operation")
+        for route, body in (("admin", dict(userId=self.aid, view="users")), ("admin-action", action)):
+            self.request(route, body, status=401)
+            self.request(route, body, self.admin, 403, origin="https://untrusted.example")
+            self.request(route, dict(body, userId=self.uid), self.admin, 403)
+            self.request(route, dict(body, userId=self.uid, isAdmin=True), self.member, 403)
+            self.request(route, body, self.member, 403)
+        for operation in ("ban", "kick"):
+            self.request("admin-action", dict(action, target=self.aid, action=operation), self.admin, 403)
+        self.request("admin-action", dict(action, reason="  "), self.admin, 400)
+        self.assertEqual(self.view("audit")["total"], 0)
+        self.assertEqual(self.request("me", cookie=self.member)[0]["user"]["id"], self.uid)
+
+    def test_kick_ban_and_audit(self):
+        self.users()
+        secret = self.key((self.uid, self.member))
+        creds = dict(email=MEMBER, password=PASSWORD)
+        _, second = self.request("login", creds)
+        self.assertTrue(self.act("kick")["ok"])
+        for cookie in (self.member, second):
+            self.assertIsNone(self.request("me", cookie=cookie)[0]["user"])
+        self.cli("deployments", secret=secret)
+        _, third = self.request("login", creds)
+        plan = self.plan()
+        self.act("ban")
+        self.request("admin-action", dict(userId=self.aid, target=self.uid, action="ban",
+                                          reason="duplicate"), self.admin, 409)
+        self.assertIsNone(self.request("me", cookie=third)[0]["user"])
+        self.request("login", creds, status=403)
+        self.cli("deployments", secret=secret, status=(401, 403))
+        self.cli("deploy", plan, secret, (401, 403))
+        self.assertEqual(self.view("overview")["stats"]["banned"], 1)
+        self.act("unban")
+        self.assertIsNone(self.request("me", cookie=third)[0]["user"])
+        self.request("login", creds)
+        self.cli("deployments", secret=secret)
+        rows = self.view("audit")["rows"]
+        self.assertEqual([r["action"] for r in rows], ["unban", "ban", "kick"])
+        for row in rows:
+            self.assertEqual((row["actor"], row["email"], row["reason"]), (ADMIN, MEMBER, "test operation"))
+
+    def test_views_and_personal_login_history(self):
+        self.users()
+        secret = self.key((self.uid, self.member), limit=2000)
+        instance = self.cli("deploy", self.plan(), secret)["deployment"]
+        self.request("login", dict(email=MEMBER, password=PASSWORD))
+        self.request("login-history", status=401)
+        history = self.request("login-history", cookie=self.member)[0]["events"]
+        self.assertEqual([e["action"] for e in history], ["login", "register"])
+        summary = self.view("overview")
+        for name, n in dict(users=2, today=2, active=2, banned=0, instances=1, running=1, keys=1, orders=1).items():
+            self.assertEqual(summary["stats"][name], n, name)
+        self.assertTrue(summary["trend"])
+        self.assertTrue(summary["stock"])
+        users = self.view("users", q="MEMBER@")
+        self.assertEqual(users["total"], 1)
+        self.assertEqual(users["rows"][0]["id"], self.uid)
+        self.assertEqual(self.view("users", q=self.aid)["rows"][0]["email"], ADMIN)
+        detail = self.view("detail", target=self.uid)
+        self.assertEqual(detail["profile"]["email"], MEMBER)
+        self.assertEqual(detail["instances"][0]["id"], instance["id"])
+        for view in ("logins", "instances", "orders", "keys"):
+            result = self.view(view)
+            self.assertEqual(result["total"], 3 if view == "logins" else 1, view)
+            self.assertEqual(len(detail[view]), 2 if view == "logins" else 1)
+            for value in (result, detail, users):
+                for sensitive in (secret, PASSWORD, '"verifier"', '"digest"', '"salt"'):
+                    self.assertNotIn(sensitive, json.dumps(value))
+
+
+if __name__ == "__main__":
+    unittest.main()

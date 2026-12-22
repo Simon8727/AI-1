@@ -17,7 +17,9 @@ from email.message import EmailMessage
 from pathlib import Path
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from admin_backend import admin_request
 
+ADMIN_EMAIL_HASH = "e994ded6114d2528d4494afbe87c2736680356f1bdd978625c19db5cdb6543ff"
 DATABASE = os.environ.get("ACCOUNT_DB", "/var/lib/zjyc-account/users.sqlite3")
 ORIGIN = "https://zjyccloud.com"
 COOKIE = "__Host-zjyc_session"
@@ -38,8 +40,8 @@ PURPOSES = {"register": "注册账号", "reset": "重置密码", "verify": "验�
 WORKSPACE_ACTIONS = {"workspace", "profile", "create", "power", "restart", "release", "import",
                      "save-image", "delete-image", "expand", "billing", "recharge",
                      "dashboard", "messages", "read-message", "badge", "settings", "save-settings",
-                     "keys", "issue-key", "revoke-key"}
-WORKSPACE_READS = {"workspace", "billing", "dashboard", "messages", "badge", "settings", "keys"}
+                     "keys", "issue-key", "revoke-key", "login-history", "admin", "admin-action"}
+WORKSPACE_READS = {"workspace", "billing", "dashboard", "messages", "badge", "settings", "keys", "login-history"}
 # Stable indices match the original browser simulation's GPU and image catalogues.
 HOURLY_CENTS = (218, 198, 480, 860, 1080, 1800)
 CAPACITY = (6, 4, 8, 4, 5, 2)
@@ -66,7 +68,8 @@ def initialize():
         upgrades = (("rental_profiles", ".before-workspace"), ("instance_boots", ".before-boots"),
                     ("personal_images", ".before-images"), ("billing_orders", ".before-billing"),
                     ("message_reads", ".before-messages"), ("user_settings", ".before-settings"),
-                    ("agent_keys", ".before-agent"), ("mcp_instances", ".before-mcp"))
+                    ("agent_keys", ".before-agent"), ("mcp_instances", ".before-mcp"),
+                    ("admin_roles", ".before-admin"))
         suffix = next((suffix for table, suffix in upgrades if table not in tables), None)
         if "users" in tables and suffix:
             with closing(sqlite3.connect(DATABASE + suffix)) as backup:
@@ -163,12 +166,36 @@ def initialize():
                 instance_id TEXT PRIMARY KEY REFERENCES agent_deployments(instance_id),
                 ready INTEGER NOT NULL DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS admin_roles (
+                user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS banned_users (
+                user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS login_events (
+                id INTEGER PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+                action TEXT NOT NULL, ip TEXT NOT NULL, agent TEXT NOT NULL, created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS login_user_time ON login_events(user_id,id);
+            CREATE TABLE IF NOT EXISTS admin_audit (
+                id INTEGER PRIMARY KEY, actor_id TEXT NOT NULL REFERENCES users(id),
+                target_id TEXT NOT NULL REFERENCES users(id), action TEXT NOT NULL,
+                reason TEXT NOT NULL, ip TEXT NOT NULL, created_at TEXT NOT NULL
+            );
             COMMIT;
         """)
 
         # Start existing rentals at rollout, never backdate charges to the original boot.
         with db:
             db.execute("BEGIN IMMEDIATE")
+            owner = next((uid for uid, address in db.execute("""
+                    SELECT u.id,u.username FROM users u JOIN verified_email v
+                    ON u.id=v.user_id AND u.username=v.address""") if owner_address(address)), None)
+            db.execute("DELETE FROM admin_roles WHERE user_id IS NOT ?", (owner,))
+            if owner:
+                grant_owner(db, owner)
+            if __name__ == "__main__":
+                print("Administrator binding:", "verified" if owner else "pending verification", flush=True)
             now = datetime.now(timezone.utc).isoformat()
             for iid, uid, node, count in db.execute("""
                     SELECT id,user_id,node,gpu_count FROM simulated_instances i
@@ -217,8 +244,25 @@ def verified(db, user):
                                     (user["id"], user["username"])).fetchone())
 
 
-def remember_email(db, user):
+def owner_address(address):
+    return hashlib.sha256(address.lower().encode()).hexdigest() == ADMIN_EMAIL_HASH
+
+
+def grant_owner(db, uid, sid=None):
+    # Never extend new privileges to pre-existing browser sessions.
+    if db.execute("INSERT OR IGNORE INTO admin_roles VALUES (?)", (uid,)).rowcount:
+        db.execute("DELETE FROM sessions WHERE user_id=? AND digest IS NOT ?", (uid, sid))
+
+
+def is_admin(db, user):
+    return bool(user and owner_address(user["username"]) and verified(db, user)
+                and db.execute("SELECT 1 FROM admin_roles WHERE user_id=?", (user["id"],)).fetchone())
+
+
+def remember_email(db, user, sid=None):
     db.execute("INSERT OR REPLACE INTO verified_email VALUES (?,?)", (user["id"], user["username"]))
+    if owner_address(user["username"]):
+        grant_owner(db, user["id"], sid)
 
 
 def queue_mail(key, entry, code):
@@ -342,14 +386,15 @@ def authenticate(db, action, data, sid):
         if action == "verify":
             db.execute("BEGIN IMMEDIATE")
         user = db.execute("""SELECT users.* FROM users JOIN sessions ON users.id=sessions.user_id
-                             WHERE digest=? AND expires>?""", (sid, time.time())).fetchone()
+                             WHERE digest=? AND expires>? AND NOT EXISTS
+                             (SELECT 1 FROM banned_users WHERE user_id=users.id)""", (sid, time.time())).fetchone()
         if action == "me":
             return user, None
         if not user:
             raise Failure(401, "登录已失效，请重新登录")
         if action == "verify":
             consume_code(user["username"].lower(), action, data.get("code"), user["verifier"])
-            remember_email(db, user)
+            remember_email(db, user, sid)
             return user, None
         old = password_field(data, "oldPassword")
         new = password_field(data, "newPassword")
@@ -405,6 +450,8 @@ def authenticate(db, action, data, sid):
         else:
             raise Failure(404, "接口不存在")
 
+    if db.execute("SELECT 1 FROM banned_users WHERE user_id=?", (user["id"],)).fetchone():
+        raise Failure(403, "账号已停用，请联系管理员")
     token = secrets.token_urlsafe(32)
     now = int(time.time())
     db.execute("DELETE FROM sessions WHERE expires<=?", (now,))
@@ -783,7 +830,8 @@ def agent_key(db, authorization):
     match = re.fullmatch(r"Bearer (aiyc_sim_[A-Za-z0-9_-]{43})", authorization or "")
     user = match and db.execute("""SELECT u.id,u.channel,k.id AS key_id,k.scope,k.hourly_limit
                                    FROM agent_keys k JOIN users u ON k.user_id=u.id
-                                   WHERE k.digest=? AND k.revoked=0""", (digest(match[1]),)).fetchone()
+                                   WHERE k.digest=? AND k.revoked=0 AND NOT EXISTS
+                                   (SELECT 1 FROM banned_users WHERE user_id=u.id)""", (digest(match[1]),)).fetchone()
     if not user:
         raise Failure(401, "密钥无效或已撤销")
     return user
@@ -877,15 +925,23 @@ def agent_action(db, action, data, authorization, sid):
     return {"deployment": deployments(db, uid, key_id, iid)[0]}
 
 
-def workspace(db, action, data, sid):
+def workspace(db, action, data, sid, ip=""):
     # Serialize inventory checks with writes, including simultaneous power-on requests.
-    db.execute("BEGIN" if action in WORKSPACE_READS else "BEGIN IMMEDIATE")
+    db.execute("BEGIN" if action in WORKSPACE_READS or action == "admin" else "BEGIN IMMEDIATE")
     user, _ = authenticate(db, "me", {}, sid)
     if not user:
         raise Failure(401, "登录已失效，请重新登录")
     uid = user["id"]
     if action not in WORKSPACE_READS and data.get("userId") != uid:
         raise Failure(403, "账号已切换，请刷新页面")
+    if action in ("admin", "admin-action"):
+        if not is_admin(db, user):
+            raise Failure(403, "仅超级管理员可访问")
+        return user, admin_request(db, user, action, data, ip, Failure, GPU_CATALOG, CAPACITY)
+    if action == "login-history":
+        events = db.execute("""SELECT action,ip,agent,created_at FROM login_events
+                               WHERE user_id=? ORDER BY id DESC LIMIT 30""", (uid,))
+        return user, {"events": [dict(row) for row in events]}
     if action in ("keys", "issue-key", "revoke-key"):
         return user, manage_keys(db, uid, action, data)
     if action == "badge":
@@ -1118,10 +1174,12 @@ class Handler(BaseHTTPRequestHandler):
             raise Failure(405, "请求方式错误")
         data = {}
         authorization = self.headers.get("Authorization")
+        # nginx overwrites this header and the service only listens on loopback.
+        ip = self.headers.get("X-Real-IP", self.client_address[0])[:64]
         if self.command == "POST":
             data = self.read_json(action != "recommend" and not (action == "deploy" and authorization is not None))
-            ip = self.headers.get("X-Real-IP", self.client_address[0])
-            throttle((action + "-ip", ip), 10 if action in ("register", "code", "reset") else 40)
+            limit = 600 if action == "admin" else 10 if action in ("register", "code", "reset") else 40
+            throttle((action + "-ip", ip), limit)
         with closing(sqlite3.connect(DATABASE, timeout=5)) as db, db:
             db.row_factory = sqlite3.Row
             if action == "health":
@@ -1133,13 +1191,18 @@ class Handler(BaseHTTPRequestHandler):
             if action in ("recommend", "deploy", "deployments"):
                 return agent_action(db, action, data, authorization, sid), None
             if action in WORKSPACE_ACTIONS:
-                user, extra = workspace(db, action, data, sid)
+                user, extra = workspace(db, action, data, sid, ip)
             else:
                 user, token = authenticate(db, action, data, sid)
+                if action in ("register", "login"):
+                    db.execute("""INSERT INTO login_events(user_id,action,ip,agent,created_at)
+                                  VALUES(?,?,?,?,?)""", (user["id"], action, ip, self.headers.get("User-Agent", "")[:256],
+                                                         datetime.now(timezone.utc).isoformat(timespec="seconds")))
             email_verified = verified(db, user)
+            admin = is_admin(db, user)
         return {**extra, "user": None if not user else {
             "id": user["id"], "username": user["username"], "channel": user["channel"],
-            "createdAt": user["created_at"], "emailVerified": email_verified}}, token
+            "createdAt": user["created_at"], "emailVerified": email_verified, "isAdmin": admin}}, token
 
     def handle_mcp(self):
         if self.headers.get("Origin") not in (None, ORIGIN):

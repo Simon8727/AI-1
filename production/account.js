@@ -1252,7 +1252,7 @@
         </form>
       </section><section><div class="ua-bar"><h2>账号管理</h2></div>
         ${row('shield','账号安全',status,'<a href="#/console/security">管理 →</a>')}
-        ${row('clock','登录记录','查看登录设备和时间样例','<a href="#/console/security?tab=history">查看 →</a>')}
+        ${row('clock','登录记录','查看近期登录时间、IP 和客户端','<a href="#/console/security?tab=history">查看 →</a>')}
         ${row('bell','消息通知','管理站内消息的接收范围','<a href="#/console/preferences">设置 →</a>')}
       </section></div>`;
       const form=page.querySelector('form');
@@ -1298,19 +1298,13 @@
     </nav><div class="pc-panel"></div></section>`;
     const panel=page.querySelector('.pc-panel');
     if (history) {
-      const samples=[
-        ['今天 09:42','Chrome · Windows','南昌','192.0.2.18',true],
-        ['昨天 18:06','Safari · iOS','南昌','198.51.100.21',true],
-        ['前天 12:30','Edge · Windows','杭州','203.0.113.16',false]
-      ];
-      panel.innerHTML=`<div class="pc-history"><div class="ua-bar"><p>模拟记录 · 以下设备、时间和 IP 均为示例，未读取真实登录历史。</p>
-        <select aria-label="登录结果"><option>全部结果</option><option>登录成功</option><option>登录失败</option></select></div>
-        ${samples.map(([at,device,city,ip,ok])=>row('clock',device,at+' · '+city+' · '+ip,
-          `<span class="${ok?'pc-ok':'pc-fail'}">${ok?'登录成功':'登录失败'}</span>`)).join('')}</div>`;
-      const filter=panel.querySelector('select');
-      filter.onchange=()=>panel.querySelectorAll('.pc-row').forEach(el=>{
-        el.hidden=filter.selectedIndex>0 && el.lastElementChild.textContent!==filter.value;
-      });
+      panel.textContent='正在读取登录记录…';
+      request('login-history',undefined,true).then(result=>{
+        if (user.id!==result.user?.id) throw Error('账号已切换，请刷新页面');
+        panel.innerHTML=`<div class="pc-history"><p>最近 30 条成功登录和注册记录，自管理后台上线起记录。</p>
+          ${result.events.map(e=>row('clock',esc(new Date(e.created_at).toLocaleString('zh-CN'))+' · '+esc(e.ip),
+            esc(e.agent || '未知客户端'),'<span class="pc-ok">'+(e.action==='register'?'注册成功':'登录成功')+'</span>')).join('') || '<p>暂无记录</p>'}</div>`;
+      }).catch(err=>{panel.textContent=err.message;});
       return;
     }
     const verify=user.username.includes('@')&&!verified;
@@ -1625,7 +1619,7 @@
     if (!box.isConnected) return;
     const auth = ['/register','/login','/reset'].includes(path);
     const requested = auth ? new URLSearchParams(location.hash.split('?')[1]).get('next') : path;
-    const next = routes.some(([route])=>route===requested) ? requested : '/console';
+    const next = requested==="/admin" || routes.some(([route])=>route===requested) ? requested : '/console';
     if (!user && path==='/console/agent') {
       box.classList.add('ua-desk');
       box.innerHTML=`<div class="ag-guest"><div class="ua-heading"><a href="#/"><img src="assets/star-mark.svg" alt="" width="25">智算云创 AICloud</a>
@@ -1642,6 +1636,13 @@
       return;
     }
 
+    if (path==='/admin') {
+      if (!user.isAdmin) {
+        box.innerHTML='<div class="ua-wait">此账号没有管理权限。<a href="#/console">返回用户控制台</a></div>';
+        return;
+      }
+      return window.renderAdmin(root,user);
+    }
     const personal=['/console/security','/console/profile','/console/preferences'].includes(path);
     let state;
     try {
@@ -1668,6 +1669,7 @@
       <button id="ua-exit" aria-label="退出登录" title="退出登录">${icon('logout')}</button>
     </div>
     <div class="ua-shell"><aside id="ua-nav" aria-label="控制台导航">
+      ${user.isAdmin?'<a href="#/admin" title="管理后台" aria-label="管理后台">'+icon('shield')+'<span>管理后台</span></a>':''}
       ${routes.map(([to,label,mark])=>`${to==='/console/create'?'<small>算力服务</small>':to==='/console/profile'?'<small>个人中心</small>':''}<a href="#${to}" aria-label="${label}" title="${label}" ${to===path?'aria-current="page"':''}>${icon(mark)}<span>${label}</span></a>`).join('')}
     </aside>
     <div class="ua-content"><div class="ua-heading"><h1>${routes.find(x=>x[0]===path)[1]}</h1>
@@ -1730,4 +1732,187 @@
     };
   }
   window.AccountUI = {mount,session,agentEntry};
+})();
+
+(() => {
+  'use strict';
+  const pages = {
+    overview:['运营总览','gauge'], users:['用户管理','users'], instances:['算力实例','server'],
+    orders:['财务订单','wallet'], keys:['API 密钥','lock'], logins:['登录记录','clock'], audit:['操作审计','shield']
+  };
+  const labels = {kick:'强制下线',ban:'封禁账号',unban:'解除封禁'};
+  const impacts = {
+    kick:'将立即退出该用户的所有网页登录会话，API 密钥不受影响。',
+    ban:'将退出所有网页登录会话，并暂停该用户的登录和 API 密钥访问。已运行的模拟实例不会自动关机。',
+    unban:'将恢复登录权限及仍然有效的 API 密钥。用户需要重新登录。'
+  };
+  const esc = v => String(v ?? '—').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+  const icon = key => window.AIYC.icon(key,18);
+  const money = cents => '¥' + (cents / 100).toFixed(2);
+  const stamp = v => v ? new Date(v).toLocaleString('zh-CN',{hour12:false,timeZone:'Asia/Shanghai'}) : '—';
+  const tag = (title,kind='') => `<span class="ad-status ad-${kind}">${esc(title)}</span>`;
+  const status = u => u.banned ? tag('已封禁','red') : tag('正常','good');
+  const role = u => u.admin ? tag('超级管理员') : '普通用户';
+  const wrap = v => `<div class="ad-text">${esc(v)}</div>`;
+  const formats = {
+    users:['账号与昵称|身份|状态|最近登录|实例 / 密钥|注册时间|操作', u => [
+      wrap(u.email)+'<small>'+esc(u.nickname || '未设置昵称')+'</small>',role(u),status(u),stamp(u.lastLogin),
+      u.instances+' / '+u.keys,stamp(u.created),`<button data-detail="${esc(u.id)}">查看详情</button>`]],
+    instances:['用户|实例|配置|来源|状态|创建时间', i => [wrap(i.email),wrap(i.name)+'<small>'+esc(i.id)+'</small>',
+      esc(i.gpu)+' × '+i.count,esc(i.source),i.released ? tag('已释放','grey') : i.running ? tag('运行中','good') : tag('已关机'),stamp(i.created)]],
+    orders:['用户|订单|类型|小时单价|模拟金额|创建时间|结算时间', o => [wrap(o.email),wrap(o.name || '模拟充值')+'<small>'+esc(o.id)+'</small>',
+      o.type==='recharge'?'充值':'消费',o.type==='usage'?money(o.hourly):'—',money(o.amount),stamp(o.created),
+      o.type==='usage'&&!o.ended ? tag('计费中') : stamp(o.ended)]],
+    keys:['用户|密钥名称|权限|每小时上限|状态|创建时间', k => [wrap(k.email),wrap(k.name),
+      k.scope==='deploy'?'模拟部署':'只读',k.scope==='deploy'?money(k.limit):'—',k.revoked?tag('已撤销','grey'):tag('未撤销','good'),stamp(k.created)]],
+    logins:['时间|账号|事件|来源 IP|客户端', l => [stamp(l.at),wrap(l.email),l.event==='register'?'注册':'登录',esc(l.ip),wrap(l.agent)]],
+    audit:['时间|操作人|操作|目标账号|原因|来源 IP', a => [stamp(a.at),wrap(a.actor),tag(labels[a.action] || a.action),wrap(a.email),wrap(a.reason),esc(a.ip)]]
+  };
+
+  function table(view, rows) {
+    if (!rows.length) return '<div class="ad-empty">暂无匹配记录</div>';
+    const [heads,format] = formats[view];
+    return `<div class="ad-scroll"><table><thead><tr>${heads.split('|').map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(r=>`<tr>${format(r).map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function overview({stats:s,trend,stock}) {
+    const metrics = [
+      ['users','注册用户',s.users,`今日新增 ${s.today} 人`],['logins','近 7 日活跃用户',s.active,`已封禁 ${s.banned} 人`],
+      ['instances','运行实例 · 模拟',s.running,`共 ${s.instances} 台实例`],['keys','API 密钥',s.keys,'查看密钥权限与状态']
+    ];
+    const sum = stock.reduce((a,v)=>a+v.total,0), available = stock.reduce((a,v)=>a+v.available,0);
+    const max = Math.max(1,...trend.map(t=>t.registrations));
+    return `<div class="ad-metrics">${metrics.map(([key,title,n,desc])=>`
+      <section class="ad-box ad-pad"><div class="ad-row"><button data-view="${key}">${title}</button>${icon(pages[key][1])}</div>
+      <strong>${n}</strong>${desc}</section>`).join('')}</div>
+      <div class="ad-grid">
+        <section class="ad-box ad-pad"><div class="ad-row"><h2>新增用户趋势</h2><span class="ad-note">近 ${trend.length} 天 · 人</span></div>
+          <div class="ad-columns">${trend.map(d=>`<div>${d.registrations}<i style="height:${d.registrations/max*70}%"></i>${esc(d.day.slice(5))}</div>`).join('')}</div>
+        </section>
+        <section class="ad-box ad-pad"><div class="ad-row"><h2>GPU 库存</h2>${tag('模拟','grey')}</div>
+          <p class="ad-note">可用 ${available} 张，共 ${sum} 张</p>
+          <div class="ad-track"><i style="width:${sum ? available/sum*100 : 0}%"></i></div>
+          ${stock.map(g=>`<div class="ad-row"><span>${esc(g.gpu)}</span><span>${g.available} / ${g.total} 张可用</span></div>`).join('')}
+        </section>
+      </div>
+      <section class="ad-box ad-pad"><div class="ad-row"><h2>模拟账务</h2><button data-view="orders">查看订单 ${icon('arrowRight')}</button></div>
+        <div class="ad-row ad-pad"><span>累计充值　<b>${money(s.credited)}</b></span><span>累计消费　<b>${money(s.spent)}</b></span><span>订单总数　<b>${s.orders}</b></span></div>
+      </section>`;
+  }
+
+  window.renderAdmin = async (root,user) => {
+    if (!user?.isAdmin) { root.textContent='无管理权限'; return; }
+    root.innerHTML = `<div class="ad10"><div class="ad-side">
+      <div class="ad-brand"><img src="assets/star-mark.svg" alt="">智算云创</div>
+      <nav aria-label="运营管理">${Object.entries(pages).map(([key,[title,glyph]])=>`<button data-view="${key}">${icon(glyph)}${title}</button>`).join('')}</nav>
+      <a href="#/console">${icon('arrowLeft')}用户控制台</a></div>
+      <div class="ad-main"><div class="ad-top"><b>平台管理后台</b><div class="ad-tools">${tag('超级管理员')}${esc(user.username)}</div></div>
+        <div class="ad-wrap"><div class="ad-row"><h1></h1><button data-refresh class="ad-btn">${icon('refresh')}刷新</button></div>
+        <div class="ad-note">北京时间 · 用户与登录数据来自账号系统，算力和账务均为模拟数据</div>
+        <div role="status"></div><div data-content></div></div></div>
+      <dialog aria-labelledby="ad-title"></dialog></div>`;
+    const shell = root.querySelector('.ad10');
+    const dialog = shell.querySelector('dialog'), box = shell.querySelector('[data-content]'), note = shell.querySelector('[role=status]');
+    let view='overview',page=1,q='',serial=0,profile,busy=false;
+    async function request(path,params) {
+      const res=await fetch('/account-api/'+path,{method:'POST',credentials:'same-origin',cache:'no-store',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({...params,userId:user.id}),signal:AbortSignal.timeout(15000)});
+      const result=await res.json();
+      if (!res.ok) {
+        if ([401,403].includes(res.status) && shell.isConnected) {
+          dialog.close();
+          shell.innerHTML='<div class="ad-main ad-pad" style="grid-column:1/-1">管理会话已失效或没有权限。 <a href="#/console">返回控制台</a></div>';
+        }
+        throw Error(result.error || '管理请求失败');
+      }
+      return result;
+    }
+    function list({rows,total,page,size}) {
+      const pagesCount=Math.max(1,Math.ceil(total/size));
+      return `<section class="ad-box"><div class="ad-pad ad-row">
+        <h2>共 ${total} 条记录</h2>
+        ${view==='users'?`<form class="ad-tools ad-search"><input name="q" type="search" placeholder="邮箱、用户 ID 或昵称" aria-label="查找用户" maxlength="64" value="${esc(q)}"><button class="ad-primary">搜索</button>${q?'<button type="button" data-view="users">清空</button>':''}</form>`:''}
+        ${view==='logins'?'<span class="ad-note">仅记录功能上线后的注册和成功登录</span>':''}
+        </div>${table(view,rows)}
+        <div class="ad-foot"><span>第 ${page} / ${pagesCount} 页</span><div class="ad-tools">
+        <button class="ad-btn" data-page="${page-1}" ${page<=1?'disabled':''}>上一页</button>
+        <button class="ad-btn" data-page="${page+1}" ${page>=pagesCount?'disabled':''}>下一页</button></div></div></section>`;
+    }
+    async function load(message='') {
+      const seq=++serial;
+      shell.querySelector('h1').textContent=pages[view][0];
+      shell.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===view?'page':'false'));
+      note.textContent=message;
+      box.innerHTML='<div class="ad-empty">正在读取数据…</div>';
+      try {
+        const data=await request('admin',{view,page,q});
+        if(seq===serial) box.innerHTML=view==='overview'?overview(data):list(data);
+      } catch(e) {
+        if(seq===serial) box.innerHTML=`<p class="ad-error">${esc(e.message)}，请刷新重试。</p>`;
+      }
+    }
+    const title = text => `<div class="ad-head ad-row ad-pad"><h2 id="ad-title">${text}</h2><button data-close aria-label="关闭">${icon('x')}</button></div>`;
+    async function detail(target) {
+      const seq=++serial;
+      profile=null;
+      dialog.innerHTML=title('用户详情')+'<div class="ad-empty">正在查询…</div>';
+      dialog.showModal();
+      try {
+        const data=await request('admin',{view:'detail',target});
+        if(seq!==serial || !dialog.open)return;
+        const u=profile=data.profile;
+        const fields=[
+          ['用户 ID',esc(u.id)],['账号',esc(u.email)],['昵称',esc(u.nickname || '—')],['身份',role(u)],['状态',status(u)],
+          ['邮箱验证',u.verified?'已验证':'未验证'],['渠道',esc(u.channel)],['注册时间',stamp(u.created)],
+          ['最近登录',stamp(u.lastLogin)],['有效会话',u.sessions],['实例 / 密钥',u.instances+' / '+u.keys]
+        ];
+        dialog.innerHTML=title('用户详情')+`<dl class="ad-pad">${fields.map(([key,val])=>`<dt>${key}</dt><dd>${val}</dd>`).join('')}</dl>
+          ${u.admin || u.id===user.id ? '<div class="ad-pad ad-note">超级管理员账号受保护</div>' :
+            `<div class="ad-foot">${(u.banned?['unban']:['kick','ban']).map(action=>`<button class="${action==='ban'?'ad-danger':'ad-btn'}" data-action="${action}">${labels[action]}</button>`).join('')}</div>`}
+          ${['logins','instances','keys','orders'].map(k=>`<details><summary class="ad-pad">近期${pages[k][0]}</summary>${table(k,data[k])}</details>`).join('')}`;
+      } catch(e) { if(seq===serial)dialog.innerHTML=title('用户详情')+wrap(e.message); }
+    }
+
+    function confirm(action) {
+      dialog.innerHTML=title(labels[action])+`<form data-confirm="${action}">
+        <div class="ad-pad"><b>${wrap(profile.email)}</b><p class="ad-note">${impacts[action]}</p>
+        <label><textarea name="reason" rows="3" placeholder="请输入操作原因，将记录在审计日志中" aria-label="操作原因" maxlength="100" required></textarea></label>
+        <p class="ad-error" role="alert"></p></div>
+        <div class="ad-foot"><button class="ad-btn" data-close type="button">取消</button>
+        <button class="${action==='unban'?'ad-primary':'ad-danger'}">确认${labels[action]}</button></div></form>`;
+      dialog.querySelector('textarea').focus();
+    }
+
+    dialog.addEventListener('cancel',e=>{ if(busy)e.preventDefault(); });
+    shell.addEventListener('click',e=>{
+      const b=e.target.closest('button');
+      if(!b || busy)return;
+      const d=b.dataset;
+      if (d.view) { view=d.view; page=1; q=''; load(); }
+      else if (d.page) { page=Number(d.page); load(); }
+      else if ('refresh' in d) load();
+      else if (d.detail) detail(d.detail);
+      else if (d.action) confirm(d.action);
+      else if ('close' in d) dialog.close();
+    });
+    shell.addEventListener('submit',async e=>{
+      e.preventDefault();
+      const form=e.target, action=form.dataset.confirm;
+      if (!action) { q=form.elements.q.value.trim(); page=1; return load(); }
+      if (busy)return;
+      const reason=form.elements.reason.value.trim(), alert=form.querySelector('[role=alert]');
+      if (!reason) { alert.textContent='请输入操作原因';return; }
+      busy=true;
+      dialog.querySelectorAll('button').forEach(b=>b.disabled=true);
+      try {
+        const result=await request('admin-action',{target:profile.id,action,reason});
+        if (!result.ok) throw Error('请刷新确认操作结果');
+        dialog.close();
+        load(`${profile.email} 已完成${labels[action]}，可在操作审计中查看。`);
+      } catch(err) { alert.textContent=err.message; }
+      finally { busy=false; dialog.querySelectorAll('button').forEach(b=>b.disabled=false); }
+    });
+    await load();
+  };
 })();
