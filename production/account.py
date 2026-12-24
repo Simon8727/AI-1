@@ -69,7 +69,7 @@ def initialize():
                     ("personal_images", ".before-images"), ("billing_orders", ".before-billing"),
                     ("message_reads", ".before-messages"), ("user_settings", ".before-settings"),
                     ("agent_keys", ".before-agent"), ("mcp_instances", ".before-mcp"),
-                    ("admin_roles", ".before-admin"))
+                    ("admin_roles", ".before-admin"), ("partner_members", ".before-partner"))
         suffix = next((suffix for table, suffix in upgrades if table not in tables), None)
         if "users" in tables and suffix:
             with closing(sqlite3.connect(DATABASE + suffix)) as backup:
@@ -84,6 +84,15 @@ def initialize():
                 salt BLOB NOT NULL, verifier BLOB NOT NULL,
                 channel TEXT NOT NULL, created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS partner_members (
+                user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                invite_code TEXT NOT NULL UNIQUE,
+                channel_code TEXT NOT NULL UNIQUE,
+                inviter_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+                clicks INTEGER NOT NULL DEFAULT 0, last_click TEXT,
+                CHECK (inviter_id IS NULL OR inviter_id <> user_id)
+            );
+            CREATE INDEX IF NOT EXISTS partner_inviter ON partner_members(inviter_id);
             CREATE TABLE IF NOT EXISTS sessions (
                 digest BLOB PRIMARY KEY,
                 user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -374,6 +383,35 @@ def session_digest(headers):
     return None
 
 
+def ensure_partner(db, uid, inviter=None):
+    db.execute("""INSERT INTO partner_members(user_id,invite_code,channel_code,inviter_id)
+                  VALUES(?,?,?,?) ON CONFLICT(user_id) DO NOTHING""",
+               (uid, "ZJ"+secrets.token_hex(6).upper(), "BX"+secrets.token_hex(8).upper(), inviter))
+
+
+def partner_action(db, action, data, sid):
+    db.execute("BEGIN IMMEDIATE")
+    user, _ = authenticate(db, "me", {}, sid)
+    if not user:
+        raise Failure(401, "请先登录智算云创")
+    uid = user["id"]
+    if action == "partner-click":
+        changed = db.execute("""UPDATE partner_members SET clicks=clicks+1,last_click=?
+                                WHERE user_id=? AND channel_code=?""",
+                             (datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                              uid, str(data.get("channelCode", ""))))
+        if not changed.rowcount:
+            raise Failure(409, "账号已变更，请刷新页面")
+        return user, {}
+    row = db.execute("SELECT * FROM partner_members WHERE user_id=?", (uid,)).fetchone()
+    if not row:
+        ensure_partner(db, uid)
+        row = db.execute("SELECT * FROM partner_members WHERE user_id=?", (uid,)).fetchone()
+    count = db.execute("SELECT count(*) FROM partner_members WHERE inviter_id=?", (uid,)).fetchone()[0]
+    return user, {"partner": {"inviteCode": row["invite_code"], "channelCode": row["channel_code"],
+                             "invited": count, "referred": bool(row["inviter_id"])}}
+
+
 def authenticate(db, action, data, sid):
     if action == "code":
         issue_code(db, data, sid)
@@ -427,6 +465,17 @@ def authenticate(db, action, data, sid):
             db.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
             return None, None
         if action == "register":
+            referral = data.get("inviteCode", "")
+            inviter = None
+            if referral:
+                if not isinstance(referral, str) or len(referral) > 32:
+                    raise Failure(400, "邀请码格式错误")
+                owner = db.execute("""SELECT user_id FROM partner_members
+                                      WHERE invite_code=? AND user_id NOT IN (SELECT user_id FROM banned_users)""",
+                                   (referral.strip().upper(),)).fetchone()
+                if not owner:
+                    raise Failure(400, "邀请码无效，请核对或清空后注册")
+                inviter = owner[0]
             consume_code(name, action, data.get("code"))
             salt = secrets.token_bytes(16)
             created = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -437,6 +486,7 @@ def authenticate(db, action, data, sid):
                 raise Failure(409, "该邮箱已注册，请直接登录")
             user = db.execute("SELECT * FROM users WHERE username=?", (name,)).fetchone()
             remember_email(db, user)
+            ensure_partner(db, user["id"], inviter)
         elif action == "login":
             throttle(("login", name.lower()), 15)
             user = db.execute("SELECT * FROM users WHERE username=?", (name,)).fetchone()
@@ -1168,7 +1218,7 @@ class Handler(BaseHTTPRequestHandler):
         action = self.path.partition("?")[0].removeprefix(PREFIX)
         if not self.path.startswith(PREFIX) or action not in WORKSPACE_ACTIONS.union({
                 "me", "health", "register", "login", "password", "logout", "code", "verify", "reset",
-                "recommend", "deploy", "deployments"}):
+                "recommend", "deploy", "deployments", "partner", "partner-click"}):
             raise Failure(404, "接口不存在")
         if (self.command == "GET") != (action in WORKSPACE_READS or action in ("me", "health", "deployments")):
             raise Failure(405, "请求方式错误")
@@ -1190,7 +1240,9 @@ class Handler(BaseHTTPRequestHandler):
             sid = session_digest(self.headers)
             if action in ("recommend", "deploy", "deployments"):
                 return agent_action(db, action, data, authorization, sid), None
-            if action in WORKSPACE_ACTIONS:
+            if action in ("partner", "partner-click"):
+                user, extra = partner_action(db, action, data, sid)
+            elif action in WORKSPACE_ACTIONS:
                 user, extra = workspace(db, action, data, sid, ip)
             else:
                 user, token = authenticate(db, action, data, sid)

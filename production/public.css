@@ -97,7 +97,7 @@ html[data-theme=light] body {background:var(--bg);color:var(--ink)}
 .partner .partner-row,.partner article>div {justify-content:space-between;flex-wrap:wrap}
 .partner-demo,.partner article {background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,1.8vw,30px);box-shadow:0 4px 16px #132c5008}
 .partner .demo-label,.partner article span {font-size:13px;padding:5px 10px;border-radius:7px;background:var(--blue-050);color:var(--blue)}
-.partner-rewards {display:grid;grid-template-columns:repeat(3,1fr);margin-block:24px 20px}
+.partner-rewards {display:grid;grid-template-columns:repeat(4,1fr);margin-block:24px 20px}
 .partner-rewards>div+div {padding-left:clamp(24px,4vw,72px);border-left:1px solid var(--line)}
 .partner-rewards strong {display:block;margin-top:6px;font-size:16px;font-weight:500}
 .partner-rewards b {font-size:19px;color:var(--green)}
@@ -107,8 +107,8 @@ html[data-theme=light] body {background:var(--bg);color:var(--ink)}
 .partner-actions code {font-weight:600;letter-spacing:1px}
 .partner-url input {min-width:0;flex:1}
 .partner button {cursor:pointer;color:var(--blue);border-radius:8px;justify-content:center}
-.partner-actions button {width:36px;height:36px;flex:none}
-.partner-actions button:hover {background:var(--blue-050)}
+.partner-actions button[data-copy] {width:36px;height:36px;flex:none}
+.partner-actions button[data-copy]:hover {background:var(--blue-050)}
 .partner-go {background:#245edb;color:white;justify-content:center;padding:12px 18px;border-radius:10px;font-weight:600;font-size:15px}
 .partner-go:hover {background:#174fc5;color:white}
 .partner :is(.partner-demo p,.partner-note) {margin-top:14px;font-size:13px}
@@ -138,4 +138,14 @@ html[data-theme=light] body {background:var(--bg);color:var(--ink)}
  .partner h2 small,.partner .demo-label {font-size:12px}
  .partner .partner-toggle {padding:8px 10px;font-size:13px}
  .partner .partner-note {margin-top:12px}
+}
+
+.partner-guest {display:flex;align-items:center;flex-wrap:wrap;gap:18px;margin-top:18px}
+.partner-guest a:not(.partner-go) {color:var(--blue);font-size:14px}
+.partner button.partner-go {color:white;width:auto}
+.partner button.partner-go:disabled {opacity:.65;cursor:wait}
+.partner-channel {color:var(--ink);overflow-wrap:anywhere}
+@media(min-width:681px) and (max-width:960px){
+ .partner-rewards>div+div {padding-left:10px}
+ .partner-rewards strong,.partner-rewards b {font-size:14px}
 }

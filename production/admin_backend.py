@@ -57,6 +57,9 @@ def admin_request(db, user, action, data, ip, Failure, catalog, capacity):
 
     queries = {
         "users": ("""u.id, u.username email, COALESCE(p.nickname,'') nickname, u.channel,u.created_at created,
+            m.invite_code inviteCode,m.channel_code partnerCode,m.clicks partnerClicks,m.last_click lastClick,
+            (SELECT username FROM users WHERE id=m.inviter_id) invitedBy,
+            (SELECT COUNT(*) FROM partner_members WHERE inviter_id=u.id) invited,
             EXISTS(SELECT 1 FROM verified_email WHERE user_id=u.id AND address=u.username) verified,
             EXISTS(SELECT 1 FROM admin_roles WHERE user_id=u.id) admin,
             EXISTS(SELECT 1 FROM banned_users WHERE user_id=u.id) banned,
@@ -64,7 +67,7 @@ def admin_request(db, user, action, data, ip, Failure, catalog, capacity):
             (SELECT COUNT(*) FROM simulated_instances WHERE user_id=u.id AND released_at IS NULL) instances,
             (SELECT COUNT(*) FROM agent_keys WHERE user_id=u.id AND revoked=0) keys,
             (SELECT COUNT(*) FROM sessions WHERE user_id=u.id AND expires>?) sessions""",
-            "users u LEFT JOIN rental_profiles p ON u.id=p.user_id", "u.rowid"),
+            "users u LEFT JOIN rental_profiles p ON u.id=p.user_id LEFT JOIN partner_members m ON m.user_id=u.id", "u.rowid"),
         "logins": ("u.username email,t.created_at at,t.agent,t.ip,t.action event",
                    "login_events t JOIN users u ON u.id=t.user_id", "t.rowid"),
         "audit": ("a.username actor,u.username email,t.created_at at,t.ip,t.action,t.reason",
@@ -93,8 +96,8 @@ def admin_request(db, user, action, data, ip, Failure, catalog, capacity):
         if detail:
             where, params = " WHERE u.id=?", (target,)
         elif kind == "users" and q.strip():
-            where = " WHERE instr(lower(u.username),?) OR instr(lower(p.nickname),?) OR instr(lower(u.id),?)"
-            params = (q.strip().lower(),)*3
+            where = " WHERE instr(lower(u.username),?) OR instr(lower(p.nickname),?) OR instr(lower(u.id),?) OR m.invite_code=upper(?) OR m.channel_code=upper(?)"
+            params = (q.strip().lower(),)*5
         size = 5 if detail else 15
         args = ((time.time(),) if kind == "users" else ()) + params + (size, 0 if detail else (page-1)*size)
         rows = [dict(r) for r in db.execute(f"SELECT {columns} FROM {tables}{where} ORDER BY {order} DESC LIMIT ? OFFSET ?", args)]

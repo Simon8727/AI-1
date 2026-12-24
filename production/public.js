@@ -60,30 +60,22 @@ const partnerOffers=[
  ['RTX 5090','32 GB','多模态推理、视频生成',2,328],
  ['A100','80 GB','大模型训练与推理',0,680]
 ];
-const demoCode='DEMO-10';
 function partnerMarket(){
  return `<section class="container partner" aria-labelledby="partner-title">
   <h1 id="partner-title">智算云创 <span>×</span> 伴行算力</h1>
   <section class="partner-demo" aria-labelledby="invite-title">
    <div class="partner-row">
     <h2 id="invite-title"><i>${A.icon('users',19)}</i>邀请计划</h2>
-    <span class="demo-label">模拟演示 · 不可兑换</span>
+    <span class="demo-label">奖励模拟 · 不可兑换</span>
    </div>
-   <div class="partner-rewards">
-    <div><small>${A.icon('wallet',16)}新用户注册</small><strong>赠送 <b>20 元</b> 算力金</strong></div>
-    <div><small>${A.icon('trend',16)}首次充值</small><strong>额外赠送 <b>8%</b></strong></div>
-    <div><small>${A.icon('tag',16)}GPU 租赁</small><strong>单卡时价 <b>九折</b></strong></div>
+   <div class="partner-access" aria-live="polite">
+    <p>登录后获取个人邀请码和专属分享链接，查看已邀请人数并试算租赁优惠。</p>
+    <div class="partner-guest"><a class="partner-go" href="#/register">注册并获取邀请码</a><a href="#/login">已有账号，去登录</a></div>
    </div>
-   <div class="partner-actions">
-    <div class="partner-code"><small>模拟邀请码</small><code>${demoCode}</code><button type="button" data-copy="code" aria-label="复制模拟邀请码" title="复制模拟邀请码">${A.icon('copy',17)}</button></div>
-    <div class="partner-url"><input readonly aria-label="本站模拟邀请链接"><button type="button" data-copy="link" aria-label="复制模拟邀请链接" title="复制模拟邀请链接">${A.icon('copy',17)}</button></div>
-    <a class="partner-go" href="https://buddygpu.com/" target="_blank" rel="noopener noreferrer">前往伴行官网 ${A.icon('arrowUpRight',17)}</a>
-   </div>
-   <p>邀请链接仅用于本站试算。伴行官网不接受此模拟码，实际优惠以伴行公布为准。</p>
   </section>
   <div class="partner-row partner-list">
    <h2>GPU 资源 <small>模拟库存与价格</small></h2>
-   <button type="button" class="partner-toggle" aria-pressed="false">试算九折</button>
+   <div class="partner-preview"></div>
   </div>
   <div class="partner-grid" aria-live="polite">${partnerOffers.map(([name,memory,usage,count,cents])=>`
    <article><div><small>${A.icon('cpu',17)} NVIDIA · ${memory}</small><span class="${count?'stock':''}">${count?'可租 '+count+' 张':'暂时售罄'}</span></div>
@@ -92,17 +84,54 @@ function partnerMarket(){
   <p class="partner-note">租赁、付款和实例管理在伴行官网完成，实时库存和成交价格以伴行官网为准。</p>
  </section>`;
 }
-function bindPartner(){
- const panel=app.querySelector('.partner-demo');
+async function bindPartner(panel,user){
+ const access=panel.querySelector('.partner-access');
+ let result;
+ try{result=await AccountUI.partner()}
+ catch(err){
+  if(panel.isConnected)A.toast(err.message);
+  return;
+ }
+ if(!panel.isConnected || result.user.id!==user.id)return;
+ const {inviteCode,channelCode,invited,referred}=result.partner;
+ access.innerHTML=`
+  <div class="partner-rewards">
+   <div><small>${A.icon('users',16)}已邀请注册</small><strong><b>${invited}</b> 人</strong></div>
+   <div><small>${A.icon('wallet',16)}模拟注册奖励</small><strong>赠送 <b>20 元</b> 算力金</strong></div>
+   <div><small>${A.icon('trend',16)}模拟首充奖励</small><strong>额外赠送 <b>8%</b></strong></div>
+   <div><small>${A.icon('tag',16)}模拟租赁优惠</small><strong>单卡时价 <b>九折</b></strong></div>
+  </div>
+  <div class="partner-actions">
+   <div class="partner-code"><small>我的邀请码</small><code></code><button type="button" data-copy="code" aria-label="复制邀请码" title="复制邀请码">${A.icon('copy',17)}</button></div>
+   <div class="partner-url"><input readonly aria-label="本站邀请注册链接"><button type="button" data-copy="link" aria-label="复制邀请链接" title="复制邀请链接">${A.icon('copy',17)}</button></div>
+   <button type="button" class="partner-go">前往伴行官网 ${A.icon('arrowRight',17)}</button>
+  </div>
+  <p>好友用此链接在智算云创注册后计入邀请人数。奖励仅供模拟，不能在伴行兑换。</p>
+  <p>我的渠道识别码 <code class="partner-channel"></code> · 点击前往伴行时，本站会记录账号、次数和最近时间，不向伴行传递个人信息。</p>`;
+ panel.querySelector('.partner-code code').textContent=inviteCode;
+ panel.querySelector('.partner-channel').textContent=channelCode;
+ const go=panel.querySelector('.partner-go');
+ go.onclick=async()=>{
+  if(go.disabled)return;
+  go.disabled=true;
+  try{
+   await AccountUI.partnerClick(channelCode);
+   if(panel.isConnected)location.assign('https://buddygpu.com/');
+  }catch(err){
+   go.disabled=false;
+   if(err.status===401 || err.status===409)render();
+   A.toast(err.message);
+  }
+ };
  const field=panel.querySelector('input');
- field.value=location.origin+location.pathname+'#/gpu?ref='+demoCode;
+ field.value=location.origin+location.pathname+'#/register?ref='+encodeURIComponent(inviteCode);
  field.onclick=()=>field.select();
  panel.querySelectorAll('[data-copy]').forEach(btn=>{
   btn.onclick=async()=>{
    const link=btn.dataset.copy==='link';
    try{
-    await navigator.clipboard.writeText(link?field.value:demoCode);
-    A.toast(link?'本站模拟邀请链接已复制':'模拟邀请码已复制');
+    await navigator.clipboard.writeText(link?field.value:inviteCode);
+    A.toast(link?'邀请注册链接已复制':'邀请码已复制');
    }catch{
     if(link)field.select();
     else window.getSelection().selectAllChildren(panel.querySelector('code'));
@@ -110,6 +139,7 @@ function bindPartner(){
    }
   };
  });
+ app.querySelector('.partner-preview').innerHTML='<button type="button" class="partner-toggle" aria-pressed="false">试算九折</button>';
  const toggle=app.querySelector('.partner-toggle');
  function pricePreview(enabled){
   toggle.setAttribute('aria-pressed',String(enabled));
@@ -121,7 +151,7 @@ function bindPartner(){
   });
  }
  toggle.onclick=()=>pricePreview(toggle.getAttribute('aria-pressed')!=='true');
- if(new URLSearchParams(location.hash.split('?')[1]).get('ref')===demoCode)pricePreview(true);
+ if(referred)pricePreview(true);
 }
 function detail(b){
  if(b===CORE[0])return partnerMarket();
@@ -156,13 +186,14 @@ function render(){
  }
  app.dataset.layout='portal';app.classList.toggle('is-home',isHome);
  app.innerHTML=header(page)+'<main>'+view.html+'</main>';
- if(page===CORE[0])bindPartner();
+ const panel=app.querySelector('.partner-demo');
  const tools=app.querySelector('.account-links');
  const guest='<a href="#/login">登录</a><a class="join" href="#/register">注册</a>';
  tools.innerHTML=guest;
  if(window.AccountUI){
    AccountUI.session().then(user=>{
-     if(!user)return;
+     if(!user || !tools.isConnected)return;
+     if(panel)bindPartner(panel,user);
      tools.innerHTML=(user.isAdmin?'<a href="#/admin">管理后台</a>':'')+'<button type="button" class="join">退出登录</button>';
      const exit=tools.querySelector('button');
      exit.onclick=async()=>{
@@ -196,5 +227,6 @@ function render(){
  window.scrollTo(0,0);
 }
 applyTheme();
+window.addEventListener('pageshow',event=>{if(event.persisted)render()});
 window.addEventListener('hashchange',render);render();
 })(window.AIYC);

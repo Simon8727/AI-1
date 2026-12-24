@@ -42,6 +42,47 @@ class AdminAPI(unittest.TestCase):
         data = dict(userId=self.aid, action=action, target=self.uid, reason="test operation")
         return self.request("admin-action", {**data, **changes}, self.admin)[0]
 
+    def test_partner_upgrade_preserves_existing_session(self):
+        self.users()
+        with closing(sqlite3.connect(account.DATABASE)) as db:
+            db.execute("DROP TABLE partner_members")
+        account.initialize()
+        original = self.request("partner", {}, self.member)[0]["partner"]
+        account.initialize()
+        self.assertEqual(original, self.request("partner", {}, self.member)[0]["partner"])
+        self.assertFalse(original["referred"])
+        self.assertEqual(original["invited"], 0)
+        self.request("partner-click", {"channelCode": original["channelCode"]}, self.member,
+                     status=403, origin="https://other.example")
+        self.assertEqual(self.view("detail", target=self.uid)["profile"]["partnerClicks"], 0)
+
+    def test_partner_registration_and_click_attribution(self):
+        self.request("partner", {}, status=401)
+        self.request("partner-click", {}, status=401)
+        self.users()
+        first = self.request("partner", {}, self.member)[0]["partner"]
+        email = "friend@example.com"
+        form = dict(email=email, code=self.issue(email), password=PASSWORD)
+        self.request("register", dict(form, inviteCode="DEMO-10"), status=400)
+        friend, cookie = self.request("register", dict(form, inviteCode=first["inviteCode"]))
+        second = self.request("partner", {}, cookie)[0]["partner"]
+        self.assertTrue(second["referred"])
+        self.assertNotEqual(first["inviteCode"], second["inviteCode"])
+        self.assertNotEqual(first["channelCode"], second["channelCode"])
+        self.assertEqual(self.request("partner", {}, self.member)[0]["partner"]["invited"], 1)
+        self.request("partner-click", dict(channelCode=first["channelCode"]), cookie, status=409)
+        self.request("partner-click", dict(channelCode=second["channelCode"], userId=self.uid), cookie)
+        profile = self.view("detail", target=friend["user"]["id"])["profile"]
+        self.assertEqual(profile["invitedBy"], MEMBER)
+        self.assertEqual(profile["partnerClicks"], 1)
+        self.assertTrue(profile["lastClick"])
+        self.assertEqual(self.view("detail", target=self.uid)["profile"]["partnerClicks"], 0)
+        self.assertEqual(self.view("users", q=second["channelCode"])["rows"][0]["id"], profile["id"])
+        self.request("logout", {}, cookie)
+        self.request("partner", {}, cookie, status=401)
+        _, again = self.request("login", dict(username=email, password=PASSWORD, inviteCode="invalid"))
+        self.assertEqual(self.request("partner", {}, again)[0]["partner"], second)
+
     def test_unverified_address_cannot_administer(self):
         with closing(sqlite3.connect(account.DATABASE)) as db, db:
             db.execute("INSERT INTO users VALUES (?,?,?,?,?,?)",

@@ -79,7 +79,10 @@
     const signup = mode === 'register', reset = mode === 'reset', change = mode === 'password';
     const verify = signup || reset, login = mode === 'login';
     const title = signup ? '邮箱注册' : reset ? '找回密码' : change ? '修改密码' : '登录智算云创';
-    const query = '?next=' + encodeURIComponent(next || '/gpu');
+    const params = new URLSearchParams(location.hash.split('?')[1]);
+    const referral = params.get('ref') || '';
+    const code = /^ZJ[A-F0-9]{12}$/i.test(referral) ? referral.toUpperCase() : '';
+    const query = '?next=' + encodeURIComponent(next || '/gpu') + (code ? '&ref='+code : '');
     return `<form class="ua-form" method="post">
       <h2>${title}</h2>
       <p>${change?'保存后，其他设备需要重新登录。':reset?'仅支持已验证的邮箱。老用户请先登录，在「账号安全」中验证邮箱。':signup?'邮箱将作为登录账号，请确认填写无误。':'使用智算云创账号登录本站。'}</p>
@@ -87,6 +90,8 @@
         verify ? `<label>邮箱地址<input type="email" name="email" placeholder="${reset?'请输入注册邮箱':'请输入常用邮箱'}" maxlength="254" autocomplete="username" autocapitalize="none" required></label>
           ${codeFields()}` :
         '<label>邮箱或用户名<input name="username" placeholder="请输入邮箱或原用户名" maxlength="254" autocomplete="username" autocapitalize="none" required></label>'}
+      ${signup?`<label>邀请人邀请码（选填）<input name="inviteCode" value="${code}" maxlength="32" placeholder="填写后将绑定邀请人" autocomplete="off"></label>
+      <small>填写后，邀请人可查看邀请人数，不会看到你的邮箱。清空可不绑定。</small>`:''}
       ${login?`<a class="ua-forgot" href="#/reset${query}">忘记密码？</a>`:''}
       <label>${change||reset?'新密码':'密码'}<input type="password" name="password" autocomplete="${login?'current-password':'new-password'}" placeholder="${login?'请输入密码':'10–128 位，请勿复用其他网站密码'}" minlength="10" maxlength="128" required></label>
       ${login?'':'<label>确认密码<input name="repeat" type="password" autocomplete="new-password" required></label>'}
@@ -1731,7 +1736,10 @@
       catch (err) { report(box,err.message); }
     };
   }
-  window.AccountUI = {mount,session,agentEntry,logout:()=>request('logout',{})};
+  window.AccountUI = {mount,session,agentEntry,
+    partner:()=>request('partner',{},true),
+    partnerClick:channelCode=>request('partner-click',{channelCode},true),
+    logout:()=>request('logout',{})};
 })();
 
 (() => {
@@ -1832,7 +1840,7 @@
       const pagesCount=Math.max(1,Math.ceil(total/size));
       return `<section class="ad-box"><div class="ad-pad ad-row">
         <h2>共 ${total} 条记录</h2>
-        ${view==='users'?`<form class="ad-tools ad-search"><input name="q" type="search" placeholder="邮箱、用户 ID 或昵称" aria-label="查找用户" maxlength="64" value="${esc(q)}"><button class="ad-primary">搜索</button>${q?'<button type="button" data-view="users">清空</button>':''}</form>`:''}
+        ${view==='users'?`<form class="ad-tools ad-search"><input name="q" type="search" placeholder="邮箱、用户 ID、昵称、邀请码或渠道码" aria-label="查找用户" maxlength="64" value="${esc(q)}"><button class="ad-primary">搜索</button>${q?'<button type="button" data-view="users">清空</button>':''}</form>`:''}
         ${view==='logins'?'<span class="ad-note">仅记录功能上线后的注册和成功登录</span>':''}
         </div>${table(view,rows)}
         <div class="ad-foot"><span>第 ${page} / ${pagesCount} 页</span><div class="ad-tools">
@@ -1865,6 +1873,8 @@
         const fields=[
           ['用户 ID',esc(u.id)],['账号',esc(u.email)],['昵称',esc(u.nickname || '—')],['身份',role(u)],['状态',status(u)],
           ['邮箱验证',u.verified?'已验证':'未验证'],['渠道',esc(u.channel)],['注册时间',stamp(u.created)],
+          ['邀请人',esc(u.invitedBy || '—')],['个人邀请码',esc(u.inviteCode || '—')],['成功邀请',u.invited || 0],
+          ['伴行渠道识别码',esc(u.partnerCode || '—')],['前往伴行次数',u.partnerClicks || 0],['最近跳转',stamp(u.lastClick)],
           ['最近登录',stamp(u.lastLogin)],['有效会话',u.sessions],['实例 / 密钥',u.instances+' / '+u.keys]
         ];
         dialog.innerHTML=title('用户详情')+`<dl class="ad-pad">${fields.map(([key,val])=>`<dt>${key}</dt><dd>${val}</dd>`).join('')}</dl>
