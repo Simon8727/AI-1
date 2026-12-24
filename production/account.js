@@ -79,10 +79,10 @@
     const signup = mode === 'register', reset = mode === 'reset', change = mode === 'password';
     const verify = signup || reset, login = mode === 'login';
     const title = signup ? '邮箱注册' : reset ? '找回密码' : change ? '修改密码' : '登录智算云创';
-    const query = '?next=' + encodeURIComponent(next || '/console');
+    const query = '?next=' + encodeURIComponent(next || '/gpu');
     return `<form class="ua-form" method="post">
       <h2>${title}</h2>
-      <p>${change?'保存后，其他设备需要重新登录。':reset?'仅支持已验证的邮箱。老用户请先登录，在「账号安全」中验证邮箱。':signup?'邮箱将作为登录账号，请确认填写无误。':'使用智算云创账号管理你的算力工作台。'}</p>
+      <p>${change?'保存后，其他设备需要重新登录。':reset?'仅支持已验证的邮箱。老用户请先登录，在「账号安全」中验证邮箱。':signup?'邮箱将作为登录账号，请确认填写无误。':'使用智算云创账号登录本站。'}</p>
       ${change ? '<label>当前密码<input type="password" name="oldPassword" autocomplete="current-password" required></label>' :
         verify ? `<label>邮箱地址<input type="email" name="email" placeholder="${reset?'请输入注册邮箱':'请输入常用邮箱'}" maxlength="254" autocomplete="username" autocapitalize="none" required></label>
           ${codeFields()}` :
@@ -1619,7 +1619,7 @@
     if (!box.isConnected) return;
     const auth = ['/register','/login','/reset'].includes(path);
     const requested = auth ? new URLSearchParams(location.hash.split('?')[1]).get('next') : path;
-    const next = requested==="/admin" || routes.some(([route])=>route===requested) ? requested : '/console';
+    const next = requested==="/admin" || routes.some(([route])=>route===requested) ? requested : '/gpu';
     if (!user && path==='/console/agent') {
       box.classList.add('ua-desk');
       box.innerHTML=`<div class="ag-guest"><div class="ua-heading"><a href="#/"><img src="assets/star-mark.svg" alt="" width="25">智算云创 AICloud</a>
@@ -1631,7 +1631,7 @@
     if (!user && !auth) { location.replace('#/login?next='+encodeURIComponent(next)); return; }
     if (auth && user) { location.replace('#'+next); return; }
     if (auth) {
-      box.innerHTML = `<div class="ua-auth"><div class="ua-art"><img src="assets/orbit-compute.svg" width="180" alt=""><h1>算力工作台</h1><p>账号正式开放，算力租赁目前仅供模拟体验。</p></div>${authForm(path.slice(1),next)}</div>`;
+      box.innerHTML = `<div class="ua-auth"><div class="ua-art"><img src="assets/orbit-compute.svg" width="180" alt=""><h1>智算云创 AICloud</h1><p>本站账号与伴行账号相互独立。</p></div>${authForm(path.slice(1),next)}</div>`;
       bindAuth(box,path.slice(1),next);
       return;
     }
@@ -1731,7 +1731,7 @@
       catch (err) { report(box,err.message); }
     };
   }
-  window.AccountUI = {mount,session,agentEntry};
+  window.AccountUI = {mount,session,agentEntry,logout:()=>request('logout',{})};
 })();
 
 (() => {

@@ -784,3 +784,10 @@
  .ad10 .ad-columns {gap:2px}
  .ad10 :is(th,td) {padding:10px 12px}
 }
+
+[data-theme=dark] .ua:has(.ua-auth) {background:#070f20;color:#e6f0ff}
+[data-theme=dark] .ua .ua-auth {background:#101e34;border-color:#273b56}
+[data-theme=dark] .ua-auth :is(p,.ua-switch) {color:#adc0da}
+[data-theme=dark] .ua-auth :is(a,.ua-code-status) {color:#94ccff}
+[data-theme=dark] .ua-auth :is(input,.ua-btn:not(.ua-primary)) {background:#122742;color:#e1efff;border-color:#38577f}
+[data-theme=dark] .ua-auth input::placeholder {color:#99afc9}

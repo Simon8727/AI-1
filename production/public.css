@@ -22,6 +22,7 @@ a.pub-card:hover{border-color:#91ccfa;box-shadow:0 4px 24px #60adff20}
 @media(max-width:670px){.pub-detail .detail-hero{flex-direction:column;align-items:flex-start}.pub-grid{gap:14px}.pub-detail .detail-hero .home-service-icon{width:70px;height:70px}}
 #app .account-links {display:flex;gap:15px;align-items:center;white-space:nowrap;font-size:14px;color:#f5faff}
 #app .account-links a {display:inline-flex;align-items:center;min-height:36px;color:inherit}
+#app .account-links a[aria-current="page"]:not(.join) {color:#9be0ff}
 #app .account-links .join {padding:0 17px;border-radius:7px;background:#2966ef;color:white}
 #app .account-links .join:hover {background:#427fff}
 @media(max-width:1180px){
@@ -31,10 +32,77 @@ a.pub-card:hover{border-color:#91ccfa;box-shadow:0 4px 24px #60adff20}
  #app[data-layout=portal] .mobile-nav.open {display:grid}
 }
 @media(max-width:600px){
- #app[data-layout=portal] .topbar .theme-toggle,#app[data-layout=portal] .topbar .brand-sub {display:none!important}
+ #app[data-layout=portal] .topbar .theme-toggle {display:inline-flex;width:32px;min-width:32px;height:36px;padding:0;justify-content:center}
+ #app[data-layout=portal] .topbar .theme-toggle span,#app[data-layout=portal] .topbar .brand-sub {display:none!important}
  #app[data-layout=portal] .topbar .brand {font-size:15px;gap:3px}
  #app[data-layout=portal] .topbar-inner {margin-inline:12px;gap:5px}
  #app .account-links {gap:9px;font-size:13px}
  #app .account-links .join {padding:0 10px;min-height:32px}
 }
 @media(max-width:365px){#app .brand-name b{display:none}}
+
+/* Restore the day palette inherited from styles.css on the public site. */
+html[data-theme=light] body {background:var(--bg);color:var(--ink)}
+[data-theme=light] #app[data-layout=portal] {
+ color-scheme:light;background:#f3f9ff;color:#102b53;
+ --bg:inherit;--surface:inherit;--ink:inherit;--ink-2:inherit;--line:inherit;
+ --green:inherit;--green-bg:inherit;--blue:inherit;--blue-050:inherit;--muted:inherit;--header:inherit;
+}
+[data-theme=light] #app .topbar {background:#f8fbffed;box-shadow:0 1px 0 #1845771a;backdrop-filter:blur(16px)}
+[data-theme=light] #app .topbar :is(.brand,.brand-name,.brand-name b,.nav-link,.account-links,.theme-toggle,.menu-toggle,.mobile-nav a) {color:#153661;text-shadow:none}
+[data-theme=light] #app .topbar :is(.brand-sub,.nav-link:hover,.nav-link.active,.account-links a[aria-current]:not(.join)) {color:#155cc5}
+[data-theme=light] #app .topbar .nav-link.active:after {background:#2466e5;box-shadow:none}
+[data-theme=light] #app .mobile-nav {background:#f7fbff}
+[data-theme=light] #app .topbar :is(.theme-toggle,.menu-toggle):hover {background:#deedff;color:#164fab}
+[data-theme=light] #app:not(.is-home)+.filing {color:#476080}
+[data-theme=light] #app .pub-card {background:white;border-color:#d7e5f7;box-shadow:0 6px 24px #2858920a}
+[data-theme=light] #app a.pub-card:hover {border-color:#75aaff}
+[data-theme=light] #app .pub-card h2 {color:#102b53}
+[data-theme=light] #app :is(.pub-card p,.pub-end) {color:#405c7c}
+[data-theme=light] #app .pub-card small {color:#155cc5}
+
+/* Keep the video and player controls intact, with a pale reading area in daylight. */
+[data-theme=light] .is-home:not(.cinema) .v-art:after {
+ background:linear-gradient(90deg,#f3f9fffa 0%,#ebf5fff5 24%,#e3f2ffcf 37%,transparent 63%),
+ linear-gradient(0deg,#020818ba,transparent 28%);
+}
+[data-theme=light] .is-home:not(.cinema) .v-scenes:after {background:linear-gradient(0deg,#03091cfa,#061435cf 10%,transparent 24%)}
+[data-theme=light] #app .v-copy {text-shadow:none;color:#102b53}
+[data-theme=light] #app .v-copy h1 {background:none;color:#0b2957;-webkit-text-fill-color:currentColor;filter:none}
+[data-theme=light] #app .v-copy :is(p,.v-chapter,.v-chapter span,.v-chapter b) {color:#193f70}
+[data-theme=light] #app .v-chapter svg {color:#155cc5;filter:none}
+[data-theme=light] #app .v-chapter i {background:#6994c3}
+[data-theme=light] #app .v-secondary {background:#ffffffcf;color:#14386e;border-color:#94b8df}
+@media(max-aspect-ratio:9/10){
+ [data-theme=light] .is-home:not(.cinema) .v-art:after {background:linear-gradient(0deg,#e9f5ff 0%,#f1f8ff 39%,#e6f3ffef 49%,transparent 66%)}
+ [data-theme=light] .is-home:not(.cinema) .v-scenes:after {background:linear-gradient(0deg,#04102b 0%,#0d2547 11%,transparent 20%)}
+}
+@media(max-width:365px){
+ #app[data-layout=portal] .topbar .top-actions {gap:2px}
+ #app .account-links {gap:5px}
+}
+[data-theme=light] #app .voyage {color:white}
+[data-theme=light] #app .v-rail>button {background:#071d4799}
+[data-theme=light] #app .v-rail>button:hover {background:#123776}
+
+#app .account-links button.join {min-height:34px;cursor:pointer;font-size:inherit}
+.partner {padding-block:clamp(32px,6vw,86px);color:var(--ink)}
+.partner :is(p,small) {color:var(--muted);line-height:1.7;font-size:14px;margin:0}
+.partner h1 {font-size:clamp(30px,3vw,48px);margin:10px 0 12px}
+.partner h1 span,.partner article span {display:inline-block;vertical-align:middle;font-size:13px;letter-spacing:0;font-weight:500;padding:5px 10px;border-radius:6px;background:var(--blue-050);color:var(--blue)}
+.partner article .stock {background:var(--green-bg);color:var(--green)}
+.partner-head,.partner-demo,.partner article>div {display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.partner-go,.partner-demo button {display:inline-flex;align-items:center;gap:12px;border-radius:9px;font-weight:600;font-size:15px;padding:13px 22px;background:#245edb;color:white}
+.partner-go:hover {background:#144dc9;color:white}
+.partner-demo,.partner article {border:1px solid var(--line);border-radius:16px;background:var(--surface);padding:clamp(18px,2vw,32px)}
+.partner-demo {margin:32px 0 18px;background:var(--blue-050)}
+.partner-demo code {color:var(--blue);margin-left:10px;letter-spacing:1px}
+.partner-demo p {margin-top:6px}
+.partner-demo button {border:1px solid var(--blue);background:var(--surface);color:var(--blue);cursor:pointer}
+.partner-demo button:hover {box-shadow:0 0 0 2px var(--blue)}
+.partner-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.partner article h2 {font-size:28px;margin:28px 0 6px}
+.partner article .partner-price {margin-top:26px;padding-top:20px;border-top:1px solid var(--line);justify-content:flex-start;gap:8px;align-items:baseline}
+.partner-price strong {font-size:26px;color:var(--blue);font-variant-numeric:tabular-nums}
+.partner .partner-note {margin-top:20px;font-size:13px}
+@media(max-width:940px){.partner-grid {grid-template-columns:1fr}.partner article h2 {margin-top:14px}.partner article .partner-price {margin-top:14px;padding-top:14px}}

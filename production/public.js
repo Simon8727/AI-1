@@ -29,8 +29,8 @@ const about={name:'关于我们',href:'#/about',mark:'star-mark.svg',tone:'compu
 const home={name:'首页',href:'#/'};
 const menu=[home,...CORE,about];
 const company='智建云（江西）信息科技有限公司';
-let unmount,dark=false;
-try{dark=localStorage.getItem('aiyc-night')==='yes'}catch{}
+let unmount,dark=true;
+try{dark=localStorage.getItem('aiyc-night')!=='no'}catch{}
 const descriptions=['根据模型规模、显存需求和任务周期，选择用于训练、推理或渲染的 GPU 算力。','将语言、视觉和检索能力接入现有系统，让模型读懂企业资料并协助日常研发。','结合企业知识库与业务流程定制智能体，部署 AI 企业应用。'];
 CORE.forEach((b,i)=>b.desc=descriptions[i]);
 enterprise.desc='把文档问答、会议纪要、写作与表格整理融入日常办公。';
@@ -42,6 +42,7 @@ function header(page){
 function theme(){
  const btn=app.querySelector('.theme-toggle');
  document.documentElement.dataset.theme=dark?'dark':'light';
+ document.querySelector('meta[name="theme-color"]').content=dark?'#03091c':'#f3f9ff';
  btn.title=dark?'切换日间模式':'切换夜间模式';btn.setAttribute('aria-label',btn.title);
  btn.innerHTML=A.icon(dark?'sun':'moon',17)+'<span>'+(dark?'日间':'夜间')+'</span>';
 }
@@ -49,12 +50,45 @@ function cards(b){
  const pool=b===about?CORE.map(p=>[p.name,p.desc,p.href]):items.filter(t=>t[0]===(b===enterprise?'enterprise':b.category)).map(t=>t.slice(1));
  if(b===CORE[2])pool.unshift([enterprise.name,enterprise.desc,enterprise.href]);
  return pool.map(([name,desc,href],i)=>{
- if(name==='GPU 容器算力') href='#/console/create';
  const tag=href?'a':'article';
  return '<'+tag+' class="pub-card"'+(href?' href="'+href+'"':'')+'><small>0'+(i+1)+'</small><h2>'+name+(href?' '+A.icon('arrowUpRight',19):'')+'</h2><p>'+desc+'</p></'+tag+'>';
  }).join('');
 }
+const partnerOffers=[
+ ['RTX 4090','24 GB','图像生成、模型微调',6,198],
+ ['RTX 5090','32 GB','多模态推理、视频生成',2,328],
+ ['A100','80 GB','大模型训练与推理',0,680]
+];
+function partnerMarket(){
+ return `<section class="container partner" aria-labelledby="partner-title">
+  <div class="partner-head"><div><small>AI 算力 / GPU 租赁</small><h1 id="partner-title">伴行算力 <span>资源演示</span></h1>
+   <p>以下为模拟库存与单卡时价。实际可租机型、价格及下单以伴行官网为准。</p></div>
+   <a class="partner-go" href="https://buddygpu.com/" target="_blank" rel="noopener noreferrer">前往伴行算力 ${A.icon('arrowUpRight',18)}</a>
+  </div>
+  <div class="partner-demo"><div><strong>模拟注册码 <code>DEMO-10</code></strong><p>仅在本页试算九折价格，不能在伴行官网兑换。</p></div>
+   <button type="button" aria-pressed="false">试算优惠</button></div>
+  <div class="partner-grid" aria-live="polite">${partnerOffers.map(([name,memory,usage,count,cents])=>`
+   <article><div><small>NVIDIA · ${memory}</small><span class="${count?'stock':''}">${count?'可租 '+count+' 张':'暂时售罄'}</span></div>
+   <h2>${name}</h2><p>${usage}</p>
+   <div class="partner-price"><strong>¥${(cents/100).toFixed(2)}</strong><small>/ 卡时</small></div></article>`).join('')}</div>
+  <p class="partner-note">跳转后需使用伴行账号登录。本站不会向伴行传递你的登录信息或模拟注册码。</p>
+ </section>`;
+}
+function bindPartner(){
+ const button=app.querySelector('.partner-demo button');
+ button.onclick=()=>{
+  const enabled=button.getAttribute('aria-pressed')!=='true';
+  button.setAttribute('aria-pressed',String(enabled));
+  button.textContent=enabled?'恢复原价':'试算优惠';
+  app.querySelectorAll('.partner-price').forEach((el,i)=>{
+   const cents=partnerOffers[i][4];
+   el.querySelector('strong').textContent='¥'+((enabled?Math.round(cents*0.9):cents)/100).toFixed(2);
+   el.querySelector('small').textContent=enabled?'/ 卡时 · 模拟九折':'/ 卡时';
+  });
+ };
+}
 function detail(b){
+ if(b===CORE[0])return partnerMarket();
  const back=b===enterprise?CORE[2]:home;
  return '<section class="section pub-detail"><div class="container"><div class="detail-hero home-tone-'+b.tone+'">'+businessMark(b)+'<div class="grow"><a class="pub-back" href="'+back.href+'">← '+back.name+'</a><h1>'+b.name+'</h1><p>'+b.desc+'</p></div></div><div class="pub-grid">'+cards(b)+'</div></div></section><footer class="pub-end">'+company+'</footer>';
 }
@@ -85,13 +119,20 @@ function render(){
  }
  app.dataset.layout='portal';app.classList.toggle('is-home',isHome);
  app.innerHTML=header(page)+'<main>'+view.html+'</main>';
- if(isHome && window.AccountUI?.agentEntry) AccountUI.agentEntry(app.querySelector('.v-copy'),true);
+ if(page===CORE[0])bindPartner();
  const tools=app.querySelector('.account-links');
  const guest='<a href="#/login">登录</a><a class="join" href="#/register">注册</a>';
  tools.innerHTML=guest;
  if(window.AccountUI){
    AccountUI.session().then(user=>{
-     if(user) tools.innerHTML=(user.isAdmin?'<a href="#/admin">管理后台</a>':'')+'<a class="join" href="#/console">控制台</a>';
+     if(!user)return;
+     tools.innerHTML=(user.isAdmin?'<a href="#/admin">管理后台</a>':'')+'<button type="button" class="join">退出登录</button>';
+     const exit=tools.querySelector('button');
+     exit.onclick=async()=>{
+       exit.disabled=true;
+       try{await AccountUI.logout();render()}
+       catch{exit.disabled=false;A.toast('退出失败，请重试')}
+     };
    }).catch(()=>{});
  }
  if(account){
@@ -101,7 +142,7 @@ function render(){
    else failed();
  }
  theme();
- app.querySelector('.theme-toggle').onclick=()=>{dark=!dark;theme();try{localStorage.setItem('aiyc-night',dark?'yes':'no')}catch{}};
+
  const nav=document.querySelector('#mobile-nav'),toggle=app.querySelector('.menu-toggle');
  toggle.onclick=()=>toggle.setAttribute('aria-expanded',String(nav.classList.toggle('open')));
  nav.onclick=()=>{if(nav.classList.contains('open'))toggle.click()};
@@ -109,5 +150,11 @@ function render(){
  document.title=(isHome?'智算云创AICloud · AI聚合云创平台':page.name+' · 智算云创AICloud');
  window.scrollTo(0,0);
 }
+app.addEventListener('click',event=>{
+ const btn=event.target.closest('.theme-toggle');
+ dark=!dark;
+ theme();
+ try{localStorage.setItem('aiyc-night',dark?'yes':'no')}catch{}
+});
 window.addEventListener('hashchange',render);render();
 })(window.AIYC);
