@@ -37,14 +37,15 @@ enterprise.desc='把文档问答、会议纪要、写作与表格整理融入日
 about.desc=company+'运营智算云创AICloud，为企业提供从 GPU 算力、模型接入到智能体开发与应用部署的服务。';
 function header(page){
  const links=menu.map(p=>'<a class="nav-link'+(p===page||page===enterprise&&p===CORE[2]?' active':'')+'" href="'+p.href+'"'+(p===page?' aria-current="page"':'')+'>'+p.name+'</a>').join('');
- return '<header class="topbar"><div class="topbar-inner"><a class="brand" href="#/"><span class="brand-mark">'+A.logoMark(20)+'</span><span><span class="brand-name">智算云创<b>AICloud</b></span><span class="brand-sub" style="display:block">AI资源与服务综合门户</span></span></a><nav class="nav" aria-label="主导航">'+links+'</nav><div class="top-actions"><button type="button" class="theme-toggle"></button><div class="account-links"></div></div><button class="menu-toggle" aria-label="导航菜单" aria-controls="mobile-nav" aria-expanded="false">'+A.icon('menu',19)+'</button></div><nav class="mobile-nav" id="mobile-nav" aria-label="移动导航">'+links+'</nav></header>';
+ return '<header class="topbar"><div class="topbar-inner"><a class="brand" href="#/"><span class="brand-mark">'+A.logoMark(20)+'</span><span><span class="brand-name">智算云创<b>AICloud</b></span><span class="brand-sub" style="display:block">AI资源与服务综合门户</span></span></a><nav class="nav" aria-label="主导航">'+links+'</nav><div class="top-actions">'+(page===home?'<button type="button" class="theme-toggle"></button>':'')+'<div class="account-links"></div></div><button class="menu-toggle" aria-label="导航菜单" aria-controls="mobile-nav" aria-expanded="false">'+A.icon('menu',19)+'</button></div><nav class="mobile-nav" id="mobile-nav" aria-label="移动导航">'+links+'</nav></header>';
 }
-function theme(){
- const btn=app.querySelector('.theme-toggle');
+function applyTheme(btn){
  document.documentElement.dataset.theme=dark?'dark':'light';
  document.querySelector('meta[name="theme-color"]').content=dark?'#03091c':'#f3f9ff';
- btn.title=dark?'切换日间模式':'切换夜间模式';btn.setAttribute('aria-label',btn.title);
- btn.innerHTML=A.icon(dark?'sun':'moon',17)+'<span>'+(dark?'日间':'夜间')+'</span>';
+ if(!btn)return;
+ btn.title=dark?'切换日间模式':'切换夜间模式';
+ btn.setAttribute('aria-label',btn.title);
+ btn.innerHTML=A.icon(dark?'sun':'moon',17);
 }
 function cards(b){
  const pool=b===about?CORE.map(p=>[p.name,p.desc,p.href]):items.filter(t=>t[0]===(b===enterprise?'enterprise':b.category)).map(t=>t.slice(1));
@@ -141,7 +142,15 @@ function render(){
    if(window.AccountUI) Promise.resolve(AccountUI.mount(main,path)).catch(failed);
    else failed();
  }
- theme();
+ if(isHome){
+   const btn=app.querySelector('.theme-toggle');
+   applyTheme(btn);
+   btn.onclick=()=>{
+     dark=!dark;
+     applyTheme(btn);
+     try{localStorage.setItem('aiyc-night',dark?'yes':'no')}catch{}
+   };
+ }
 
  const nav=document.querySelector('#mobile-nav'),toggle=app.querySelector('.menu-toggle');
  toggle.onclick=()=>toggle.setAttribute('aria-expanded',String(nav.classList.toggle('open')));
@@ -150,11 +159,6 @@ function render(){
  document.title=(isHome?'智算云创AICloud · AI聚合云创平台':page.name+' · 智算云创AICloud');
  window.scrollTo(0,0);
 }
-app.addEventListener('click',event=>{
- const btn=event.target.closest('.theme-toggle');
- dark=!dark;
- theme();
- try{localStorage.setItem('aiyc-night',dark?'yes':'no')}catch{}
-});
+applyTheme();
 window.addEventListener('hashchange',render);render();
 })(window.AIYC);
