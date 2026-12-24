@@ -86,23 +86,56 @@ html[data-theme=light] body {background:var(--bg);color:var(--ink)}
 [data-theme=light] #app .v-rail>button:hover {background:#123776}
 
 #app .account-links button.join {min-height:34px;cursor:pointer;font-size:inherit}
-.partner {padding-block:clamp(32px,6vw,86px);color:var(--ink)}
-.partner :is(p,small) {color:var(--muted);line-height:1.7;font-size:14px;margin:0}
-.partner h1 {font-size:clamp(30px,3vw,48px);margin:10px 0 12px}
-.partner h1 span,.partner article span {display:inline-block;vertical-align:middle;font-size:13px;letter-spacing:0;font-weight:500;padding:5px 10px;border-radius:6px;background:var(--blue-050);color:var(--blue)}
-.partner article .stock {background:var(--green-bg);color:var(--green)}
-.partner-head,.partner-demo,.partner article>div {display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
-.partner-go,.partner-demo button {display:inline-flex;align-items:center;gap:12px;border-radius:9px;font-weight:600;font-size:15px;padding:13px 22px;background:#245edb;color:white}
-.partner-go:hover {background:#144dc9;color:white}
-.partner-demo,.partner article {border:1px solid var(--line);border-radius:16px;background:var(--surface);padding:clamp(18px,2vw,32px)}
-.partner-demo {margin:32px 0 18px;background:var(--blue-050)}
-.partner-demo code {color:var(--blue);margin-left:10px;letter-spacing:1px}
-.partner-demo p {margin-top:6px}
-.partner-demo button {border:1px solid var(--blue);background:var(--surface);color:var(--blue);cursor:pointer}
-.partner-demo button:hover {box-shadow:0 0 0 2px var(--blue)}
+.partner {padding-block:clamp(24px,3vw,52px);color:var(--ink);font-variant-numeric:tabular-nums}
+.partner :is(p,small) {color:var(--muted);line-height:1.65;font-size:14px;margin:0;font-weight:400}
+.partner h1 {font-size:clamp(24px,2.4vw,36px);margin:0 0 22px;letter-spacing:-.02em}
+.partner h1 span {font-weight:400;color:var(--muted);margin-inline:.16em}
+.partner :is(h2,small,button,.partner-go,.partner-code,.partner-url,.partner-row),.partner article>div {display:flex;align-items:center;gap:9px}
+.partner h2 {font-size:19px;margin:0}
+.partner h2 i {display:grid;place-items:center;width:34px;height:34px;border-radius:11px;color:#c7abff;background:#a179ff24}
+[data-theme=light] .partner h2 i {color:#804bb9;background:#f2eaf9}
+.partner .partner-row,.partner article>div {justify-content:space-between;flex-wrap:wrap}
+.partner-demo,.partner article {background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,1.8vw,30px);box-shadow:0 4px 16px #132c5008}
+.partner .demo-label,.partner article span {font-size:13px;padding:5px 10px;border-radius:7px;background:var(--blue-050);color:var(--blue)}
+.partner-rewards {display:grid;grid-template-columns:repeat(3,1fr);margin-block:24px 20px}
+.partner-rewards>div+div {padding-left:clamp(24px,4vw,72px);border-left:1px solid var(--line)}
+.partner-rewards strong {display:block;margin-top:6px;font-size:16px;font-weight:500}
+.partner-rewards b {font-size:19px;color:var(--green)}
+.partner-actions {display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;border-top:1px solid var(--line);padding-top:18px}
+.partner-actions :is(.partner-code,.partner-url) {border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:3px 4px 3px 14px;min-width:0}
+.partner-actions code,.partner-url input {font:14px/1.5 Consolas,monospace;color:var(--ink);border:none;background:none;padding:0}
+.partner-actions code {font-weight:600;letter-spacing:1px}
+.partner-url input {min-width:0;flex:1}
+.partner button {cursor:pointer;color:var(--blue);border-radius:8px;justify-content:center}
+.partner-actions button {width:36px;height:36px;flex:none}
+.partner-actions button:hover {background:var(--blue-050)}
+.partner-go {background:#245edb;color:white;justify-content:center;padding:12px 18px;border-radius:10px;font-weight:600;font-size:15px}
+.partner-go:hover {background:#174fc5;color:white}
+.partner :is(.partner-demo p,.partner-note) {margin-top:14px;font-size:13px}
+.partner-list {margin:28px 0 14px}
+.partner .partner-toggle {background:var(--blue-050);font-size:14px;font-weight:600;padding:9px 16px;border:1px solid var(--line)}
+.partner-toggle:hover,.partner-toggle[aria-pressed=true] {border-color:var(--blue)}
 .partner-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
-.partner article h2 {font-size:28px;margin:28px 0 6px}
-.partner article .partner-price {margin-top:26px;padding-top:20px;border-top:1px solid var(--line);justify-content:flex-start;gap:8px;align-items:baseline}
-.partner-price strong {font-size:26px;color:var(--blue);font-variant-numeric:tabular-nums}
-.partner .partner-note {margin-top:20px;font-size:13px}
-@media(max-width:940px){.partner-grid {grid-template-columns:1fr}.partner article h2 {margin-top:14px}.partner article .partner-price {margin-top:14px;padding-top:14px}}
+.partner article .stock {background:var(--green-bg);color:var(--green)}
+.partner article h3 {font-size:26px;margin:20px 0 5px}
+.partner article .partner-price {margin-top:18px;padding-top:15px;border-top:1px solid var(--line);justify-content:flex-start;align-items:baseline}
+.partner-price strong {font-size:25px;color:var(--blue)}
+@media(max-width:960px){
+ .partner-actions {grid-template-columns:minmax(0,1fr) auto}
+ .partner-actions .partner-url {grid-row:2;grid-column:1/-1}
+ .partner-code button {margin-left:auto}
+ .partner-grid {grid-template-columns:1fr}
+ .partner article h3 {margin-top:12px}
+}
+@media(max-width:680px){
+ .partner-rewards {grid-template-columns:1fr;gap:10px;margin-block:18px}
+ .partner-rewards>div {display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+ .partner-rewards>div+div {border:none;padding:0}
+ .partner-rewards strong {font-size:14px;margin:0}
+ .partner-rewards b {font-size:16px}
+ .partner-actions {grid-template-columns:1fr;gap:9px;padding-top:14px}
+ .partner h2 {font-size:16px;gap:6px}
+ .partner h2 small,.partner .demo-label {font-size:12px}
+ .partner .partner-toggle {padding:8px 10px;font-size:13px}
+ .partner .partner-note {margin-top:12px}
+}

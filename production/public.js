@@ -60,33 +60,68 @@ const partnerOffers=[
  ['RTX 5090','32 GB','多模态推理、视频生成',2,328],
  ['A100','80 GB','大模型训练与推理',0,680]
 ];
+const demoCode='DEMO-10';
 function partnerMarket(){
  return `<section class="container partner" aria-labelledby="partner-title">
-  <div class="partner-head"><div><small>AI 算力 / GPU 租赁</small><h1 id="partner-title">伴行算力 <span>资源演示</span></h1>
-   <p>以下为模拟库存与单卡时价。实际可租机型、价格及下单以伴行官网为准。</p></div>
-   <a class="partner-go" href="https://buddygpu.com/" target="_blank" rel="noopener noreferrer">前往伴行算力 ${A.icon('arrowUpRight',18)}</a>
+  <h1 id="partner-title">智算云创 <span>×</span> 伴行算力</h1>
+  <section class="partner-demo" aria-labelledby="invite-title">
+   <div class="partner-row">
+    <h2 id="invite-title"><i>${A.icon('users',19)}</i>邀请计划</h2>
+    <span class="demo-label">模拟演示 · 不可兑换</span>
+   </div>
+   <div class="partner-rewards">
+    <div><small>${A.icon('wallet',16)}新用户注册</small><strong>赠送 <b>20 元</b> 算力金</strong></div>
+    <div><small>${A.icon('trend',16)}首次充值</small><strong>额外赠送 <b>8%</b></strong></div>
+    <div><small>${A.icon('tag',16)}GPU 租赁</small><strong>单卡时价 <b>九折</b></strong></div>
+   </div>
+   <div class="partner-actions">
+    <div class="partner-code"><small>模拟邀请码</small><code>${demoCode}</code><button type="button" data-copy="code" aria-label="复制模拟邀请码" title="复制模拟邀请码">${A.icon('copy',17)}</button></div>
+    <div class="partner-url"><input readonly aria-label="本站模拟邀请链接"><button type="button" data-copy="link" aria-label="复制模拟邀请链接" title="复制模拟邀请链接">${A.icon('copy',17)}</button></div>
+    <a class="partner-go" href="https://buddygpu.com/" target="_blank" rel="noopener noreferrer">前往伴行官网 ${A.icon('arrowUpRight',17)}</a>
+   </div>
+   <p>邀请链接仅用于本站试算。伴行官网不接受此模拟码，实际优惠以伴行公布为准。</p>
+  </section>
+  <div class="partner-row partner-list">
+   <h2>GPU 资源 <small>模拟库存与价格</small></h2>
+   <button type="button" class="partner-toggle" aria-pressed="false">试算九折</button>
   </div>
-  <div class="partner-demo"><div><strong>模拟注册码 <code>DEMO-10</code></strong><p>仅在本页试算九折价格，不能在伴行官网兑换。</p></div>
-   <button type="button" aria-pressed="false">试算优惠</button></div>
   <div class="partner-grid" aria-live="polite">${partnerOffers.map(([name,memory,usage,count,cents])=>`
-   <article><div><small>NVIDIA · ${memory}</small><span class="${count?'stock':''}">${count?'可租 '+count+' 张':'暂时售罄'}</span></div>
-   <h2>${name}</h2><p>${usage}</p>
+   <article><div><small>${A.icon('cpu',17)} NVIDIA · ${memory}</small><span class="${count?'stock':''}">${count?'可租 '+count+' 张':'暂时售罄'}</span></div>
+   <h3>${name}</h3><p>${usage}</p>
    <div class="partner-price"><strong>¥${(cents/100).toFixed(2)}</strong><small>/ 卡时</small></div></article>`).join('')}</div>
-  <p class="partner-note">跳转后需使用伴行账号登录。本站不会向伴行传递你的登录信息或模拟注册码。</p>
+  <p class="partner-note">租赁、付款和实例管理在伴行官网完成，实时库存和成交价格以伴行官网为准。</p>
  </section>`;
 }
 function bindPartner(){
- const button=app.querySelector('.partner-demo button');
- button.onclick=()=>{
-  const enabled=button.getAttribute('aria-pressed')!=='true';
-  button.setAttribute('aria-pressed',String(enabled));
-  button.textContent=enabled?'恢复原价':'试算优惠';
+ const panel=app.querySelector('.partner-demo');
+ const field=panel.querySelector('input');
+ field.value=location.origin+location.pathname+'#/gpu?ref='+demoCode;
+ field.onclick=()=>field.select();
+ panel.querySelectorAll('[data-copy]').forEach(btn=>{
+  btn.onclick=async()=>{
+   const link=btn.dataset.copy==='link';
+   try{
+    await navigator.clipboard.writeText(link?field.value:demoCode);
+    A.toast(link?'本站模拟邀请链接已复制':'模拟邀请码已复制');
+   }catch{
+    if(link)field.select();
+    else window.getSelection().selectAllChildren(panel.querySelector('code'));
+    A.toast('已选中，请手动复制');
+   }
+  };
+ });
+ const toggle=app.querySelector('.partner-toggle');
+ function pricePreview(enabled){
+  toggle.setAttribute('aria-pressed',String(enabled));
+  toggle.textContent=enabled?'恢复原价':'试算九折';
   app.querySelectorAll('.partner-price').forEach((el,i)=>{
    const cents=partnerOffers[i][4];
    el.querySelector('strong').textContent='¥'+((enabled?Math.round(cents*0.9):cents)/100).toFixed(2);
    el.querySelector('small').textContent=enabled?'/ 卡时 · 模拟九折':'/ 卡时';
   });
- };
+ }
+ toggle.onclick=()=>pricePreview(toggle.getAttribute('aria-pressed')!=='true');
+ if(new URLSearchParams(location.hash.split('?')[1]).get('ref')===demoCode)pricePreview(true);
 }
 function detail(b){
  if(b===CORE[0])return partnerMarket();
@@ -102,9 +137,10 @@ const accountPages = {
 };
 function render(){
  if(unmount)unmount();
+ if(app.classList.contains('is-home'))document.querySelector('#toast-root').classList.remove('visible');
  const path=location.hash.slice(1).split('?')[0];
  const account=Object.hasOwn(accountPages,path);
- const page=account ? {name:accountPages[path]} : [...menu,enterprise].find(p=>p.href===location.hash)||home;
+ const page=account ? {name:accountPages[path]} : [...menu,enterprise].find(p=>p.href==="#"+path)||home;
  const isHome=page===home;
  const view=account?{html:''}:isHome?A.voyagePage(CORE,businessMark):{html:detail(page)};
  if(account && (path==='/admin' || path.startsWith('/console'))){
