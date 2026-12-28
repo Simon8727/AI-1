@@ -24,6 +24,35 @@ class SmsProviderTests(unittest.TestCase):
                     sms.send("13000000000", "012345")
         connect.assert_not_called()
 
+    def test_canary(self, connect):
+        with patch.dict(os.environ, SMS_TEST_PHONE_SHA256="0" * 64):
+            with self.assertRaises(RuntimeError):
+                sms.send("13000000000", "123456")
+        connect.assert_not_called()
+
+    def test_role_rotation(self, connect):
+        import tempfile
+        import json
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sms.json"
+            with patch.dict(os.environ, SMS_ROLE_FILE=str(path)):
+                self.assertFalse(sms.ready())
+                data = dict(Expiration="2020-01-01T00:00:00Z", AccessKeyId="example",
+                            AccessKeySecret="fake", SecurityToken="mock-token")
+                path.write_text(json.dumps(data))
+                self.assertFalse(sms.ready())
+                data["Expiration"] = "2099-01-01T00:00:00Z"
+                path.write_text(json.dumps(data))
+                reply = connect.return_value.getresponse.return_value
+                reply.status = 200
+                reply.read.return_value = b'{"Code":"OK"}'
+                sms.send("13000000000", "123456")
+                headers = connect.return_value.request.call_args.kwargs["headers"]
+                self.assertIn("x-acs-security-token", headers["Authorization"])
+                self.assertEqual(headers["x-acs-security-token"], "mock-token")
+                self.assertNotIn("mock-token", connect.return_value.request.call_args.args[1])
+
     def test_invalid_input(self, connect):
         for phone, code in [("13000000000,13100000000", "123456"), ("13000000000", "12345")]:
             with self.assertRaises(ValueError):
