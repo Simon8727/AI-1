@@ -32,7 +32,7 @@ const menu=[home,...CORE,about];
 const company='智建云（江西）信息科技有限公司';
 let unmount,dark=true;
 try{dark=localStorage.getItem('aiyc-night')!=='no'}catch{}
-const descriptions=['根据模型规模、显存需求和任务周期，选择用于训练、推理或渲染的 GPU 算力。','将语言、视觉和检索能力接入现有系统，让模型读懂企业资料并协助日常研发。','结合企业知识库与业务流程定制智能体，部署 AI 企业应用。'];
+const descriptions=['按显存和预算挑选 GPU，前往伴行算力租用训练、推理或渲染资源。','将语言、视觉和检索能力接入现有系统，让模型读懂企业资料并协助日常研发。','结合企业知识库与业务流程定制智能体，部署 AI 企业应用。'];
 CORE.forEach((b,i)=>b.desc=descriptions[i]);
 enterprise.desc='把文档问答、会议纪要、写作与表格整理融入日常办公。';
 about.desc=company+'运营智算云创AICloud，为企业提供从 GPU 算力、模型接入到智能体开发与应用部署的服务。';
@@ -66,8 +66,7 @@ const partnerOffers=[
  ['A100','80 GB','大模型训练与推理',0,680]
 ];
 function partnerMarket(){
- return `<section class="container partner" aria-labelledby="partner-title">
-  <h1 id="partner-title">智算云创 <span>×</span> 伴行算力</h1>
+ return `<section class="partner" aria-label="智算云创 × 伴行算力">
   <section class="partner-demo" aria-labelledby="invite-title">
    <div class="partner-row">
     <h2 id="invite-title"><i>${A.icon('users',19)}</i>邀请计划</h2>
@@ -159,8 +158,8 @@ async function bindPartner(panel,user){
  if(referred)pricePreview(true);
 }
 function detail(b){
- if(b===CORE[0])return partnerMarket();
  const back=b===enterprise?CORE[2]:home;
+ const content=b===CORE[0]?partnerMarket():`<div class="pub-grid">${cards(b)}</div>`;
  return `<section class="container pub-detail">
    <div class="pub-hero">
     <div class="pub-intro"><a class="pub-back" href="${back.href}">${A.icon('arrowLeft',15)}${back.name}</a>
@@ -168,7 +167,7 @@ function detail(b){
     </div>
     <div class="pub-orbit" aria-hidden="true">${businessMark(b)}</div>
    </div>
-   <div class="pub-grid">${cards(b)}</div>
+   ${content}
    ${b===CORE[2]?`<a class="pub-more" href="${enterprise.href}">查看企业应用 ${A.icon('arrowRight',16)}</a>`:''}
   </section><footer class="pub-end">${company}</footer>`;
 }

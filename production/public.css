@@ -20,7 +20,8 @@ body{background:#03091a;color:#eaf5ff}
 .pub-orbit:after {width:112%;transform:rotate(-22deg);opacity:.6}
 .pub-orbit .home-service-icon {display:block;position:relative;z-index:1;width:clamp(150px,14vw,238px);height:auto;background:none;border:0;box-shadow:none;filter:drop-shadow(0 14px 20px #185ae52b)}
 .pub-orbit img {width:100%;height:auto;display:block}
-.pub-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:24px}
+.pub-hero {margin-bottom:24px}
+.pub-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
 .pub-card {display:flex;align-items:flex-start;gap:20px;padding:clamp(22px,2.2vw,38px);box-shadow:0 5px 22px #132c5005}
 .pub-card h2 {display:flex;align-items:center;gap:8px;font-size:clamp(18px,1.4vw,23px);line-height:1.45;margin:2px 0 9px;color:var(--ink)}
 .pub-card p {font-size:15px;color:var(--muted)}
@@ -32,7 +33,8 @@ a.pub-card:hover {border-color:var(--blue)}
 #app:not(.is-home) .topbar {transition:box-shadow .2s}
 #app .topbar .theme-toggle svg {width:19px;height:19px}
 @media(max-width:900px){
- .pub-grid {grid-template-columns:1fr;gap:14px;margin-top:16px}
+ .pub-hero {margin-bottom:16px}
+ .pub-grid {grid-template-columns:1fr;gap:14px}
  .pub-card {gap:14px}
 }
 @media(max-width:600px){
@@ -89,10 +91,8 @@ html[data-theme=light] body {background:var(--bg);color:var(--ink)}
  #app .account-links {gap:5px}
 }
 #app .account-links button.join {min-height:34px;cursor:pointer;font-size:inherit}
-.partner {padding-block:clamp(24px,3vw,52px);color:var(--ink);font-variant-numeric:tabular-nums}
+.partner {font-variant-numeric:tabular-nums}
 .partner :is(p,small) {color:var(--muted);line-height:1.65;font-size:14px;margin:0;font-weight:400}
-.partner h1 {font-size:clamp(24px,2.4vw,36px);margin:0 0 22px;letter-spacing:-.02em}
-.partner h1 span {font-weight:400;color:var(--muted);margin-inline:.16em}
 .partner :is(h2,small,button,.partner-go,.partner-code,.partner-url,.partner-row),.partner article>div {display:flex;align-items:center;gap:9px}
 .partner h2 {font-size:19px;margin:0}
 .partner h2 i {display:grid;place-items:center;width:34px;height:34px;border-radius:11px;color:#c7abff;background:#a179ff24}
