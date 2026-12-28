@@ -42,12 +42,19 @@
 .ua-row span {color:#64738c; font-size:13px}
 .ua-row .ua-on {color:#07836c}
 .ua-ops {gap:9px; justify-content:flex-end}
-.ua-auth {max-width:910px; grid-template-columns:1fr 1fr; margin:5vh auto; gap:0}
-.ua-art {background:radial-gradient(ellipse at 50% 25%,#244a94,#071c43 80%); padding:50px 36px; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center}
-.ua-art h1 {color:#fff; font-size:30px; margin:22px 0 8px}
-.ua-art p {color:#c5dafa}
+.ua-field {margin-top:16px}
+.ua-field>label,.ua-label-row {display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:7px; font-size:13.5px; font-weight:550}
+.ua-label-row label,.ua-form .ua-label-row label,.ua-form .ua-field>label {margin:0}
+.ua-forgot {float:none; margin:0; font-size:13px; font-weight:500}
+.ua-input-wrap {display:flex; align-items:center; gap:10px; padding:0 12px; min-height:44px; border:1px solid #cfdaea; border-radius:9px; background:#fff; transition:border-color .18s, box-shadow .18s, background .18s}
+.ua-input-wrap>svg {flex:none; width:16px; height:16px; color:#7c90ac; transition:color .18s}
+.ua-input-wrap:focus-within {border-color:#2971ed; box-shadow:0 0 0 3px #2971ed22}
+.ua-input-wrap:focus-within>svg {color:#2466e5}
+.ua .ua-form .ua-input-wrap input {flex:1; min-width:0; width:100%; margin:0; padding:0; min-height:42px; border:0; border-radius:0; background:transparent; outline:none; box-shadow:none}
+.ua .ua-form .ua-input-wrap input:focus {outline:none; border:0; box-shadow:none}
+.ua .ua-form .ua-eye {flex:none; display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; min-height:32px; margin:0 -4px 0 0; padding:0; border:0; border-radius:7px; background:transparent; color:#7084a0}
+.ua .ua-form .ua-eye:hover {color:#1f5ad4; background:#eef4ff}
 .ua-form {max-width:550px; padding:30px; width:100%}
-.ua-auth .ua-form {padding:clamp(28px,3.6vw,54px)}
 .ua-form h2 {font-size:23px}
 .ua-form p {margin:6px 0 14px}
 .ua-form label {display:block; margin-top:18px; font-size:14px; font-weight:550}
@@ -55,33 +62,77 @@
 .ua-form :is(input,select) {display:block; width:100%; margin-top:7px; min-height:43px}
 .ua :is(input,select):focus {outline:3px solid #e4eeff; border-color:#2971ed}
 .ua-form button {margin-top:22px; width:100%; min-height:44px}
-.ua-code {display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:10px}
-.ua-code button {margin:0; min-height:43px; white-space:nowrap}
+.ua-code {display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:stretch; gap:10px}
+.ua-form .ua-code .ua-code-btn {margin:0; width:auto; min-height:44px; padding:0 16px; white-space:nowrap}
 .ua-form .ua-code-status:not(:empty) {font-size:13px; color:#2762b2; margin:8px 0 0}
-.ua-forgot {float:right; margin-top:18px}
 .ua-switch {text-align:center; margin-top:18px}
-.ua-notice:not(:empty) {margin:14px 0 8px; padding:9px 12px; background:#fff5e6; color:#924911; border-radius:7px}
-@media(max-width:1000px){
-  .ua-shell {display:block}
-  .ua aside {display:flex; flex-wrap:wrap; margin-bottom:18px; padding:6px}
-  .ua aside :is(a,button,strong) {width:auto; margin:0; padding:8px; gap:5px}
-  .ua aside strong {margin-right:auto}
+.ua-notice:not(:empty) {margin:14px 0 8px; padding:9px 12px; background:#fff5e6; color:#924911; border:1px solid #f7dab0; border-radius:7px}
+.ua-notice[data-tone="success"]:not(:empty) {background:#e8faf3; color:#0a7459; border-color:#a9e5cf}
+/* Account access */
+.ua.ua-auth-page {
+ display:grid;place-items:center;min-height:calc(100dvh - clamp(78px,10.8vh,108px) - 44px);
+ padding:clamp(24px,4vh,60px) var(--edge);color:var(--ink);
+ background:radial-gradient(ellipse at 18% 42%,#468dff14,transparent 55%),var(--bg)
 }
-@media(max-width:740px){
-  .ua {padding:14px}
-  .ua-auth {display:block; margin:10px auto}
-  .ua-art {padding:18px}
-  .ua-art img,.ua aside svg,.ua-stats svg {display:none}
-  .ua-art h1 {font-size:20px; margin:0 0 6px}
-  .ua h1 {font-size:20px}
-  .ua aside strong {width:100%; overflow-wrap:anywhere}
-  .ua aside :is(a,button) {font-size:13px}
-  .ua .ua-btn {padding:7px 10px}
-  .ua-form,.ua-auth .ua-form {padding:20px}
-  .ua-row {grid-template-columns:1fr 1fr; gap:12px; padding:16px}
-  .ua-bar {padding:14px}
-  .ua-stats a {justify-content:center; text-align:center; font-size:12px}
-  .ua-ops select {max-width:42vw}
+.ua-auth-page .ua-auth {
+ display:grid;grid-template-columns:1fr 1fr;align-items:stretch;gap:0;
+ width:min(100%,1056px);max-width:none;margin:0;border:1px solid var(--line);border-radius:26px;
+ background:var(--surface);box-shadow:0 26px 85px #001b4817,0 3px 12px #001b4806;overflow:hidden
+}
+.ua-showcase {
+ display:flex;flex-direction:column;justify-content:space-between;min-height:560px;
+ padding:clamp(30px,3.4vw,56px);color:white;
+ background:linear-gradient(180deg,#040f375c,transparent 36%,#0016490d 55%,#031335ed),url(voyage/clouds.webp) 62% center/cover
+}
+.ua-signature {display:flex;align-items:center;gap:10px;font-size:23px;font-weight:650;letter-spacing:-.035em}
+.ua-caption span {font-size:clamp(36px,3.2vw,54px);letter-spacing:.05em;font-weight:680}
+.ua-caption p {color:#e2eeff;font-size:15px;letter-spacing:.055em;margin-top:8px}
+.ua-card {align-self:center;padding:clamp(32px,3.2vw,54px) clamp(36px,4.4vw,74px);min-width:0}
+.ua-card .ua-form {padding:0;max-width:none}
+.ua-card .ua-form h2 {font-size:30px;line-height:1.35;letter-spacing:.01em}
+.ua-card .ua-form>p {color:var(--muted);margin:7px 0 26px;font-size:14px}
+.ua-card .ua-field {margin-top:18px}
+.ua-card .ua-field>label,.ua-card .ua-label-row {margin-bottom:7px;color:var(--ink-2);font-size:14px}
+.ua-card .ua-input-wrap {background:var(--bg);border:1px solid var(--line);border-radius:11px;min-height:48px;color:var(--ink)}
+.ua-card .ua-input-wrap:focus-within {border-color:#548eff;box-shadow:0 0 0 3px #518aff20}
+.ua-card .ua-input-wrap>svg,.ua-card .ua-form .ua-eye,.ua-card .ua-country {color:var(--muted)}
+.ua-card .ua-form .ua-input-wrap input {color:var(--ink);font-size:15px}
+.ua-card .ua-input-wrap input::placeholder {color:var(--muted);opacity:.84}
+.ua-card .ua-country {white-space:nowrap;border-right:1px solid var(--line);padding-right:10px}
+.ua-card .ua-form .ua-code-status:not(:empty),.ua-card :is(a,.ua-provider-note strong),.ua-card .ua-form .ua-code-btn {color:var(--blue)}
+.ua-card a:hover {text-decoration:underline}
+.ua-card .ua-form .ua-primary {background:linear-gradient(110deg,#1761eb,#355df0);box-shadow:0 7px 20px #175cdd30;color:white;min-height:48px;margin-top:25px;border:0;border-radius:11px;font-size:16px}
+.ua-card .ua-form .ua-primary:hover {background:#184ed1}
+.ua-card .ua-form .ua-code-btn,.ua-card .ua-provider-note {background:var(--blue-050);border:1px solid var(--line);color:var(--blue);border-radius:11px}
+.ua-card .ua-provider-note {display:flex;align-items:center;gap:14px;padding:20px}
+.ua-card .ua-provider-note svg {flex:none}
+.ua-card .ua-switch {margin-top:22px;color:var(--muted)}
+.ua-card .ua-switch a {margin-left:6px;font-weight:600}
+.ua-card .ua-tabs {display:flex;gap:4px;background:var(--bg);border-radius:12px;padding:4px;margin-bottom:24px}
+.ua-card .ua-methods button {flex:1;margin:0;border:0;background:none;color:var(--muted);min-height:38px;border-radius:9px;font-size:14px}
+.ua-card .ua-methods button[aria-pressed=true] {background:var(--surface);color:var(--blue);box-shadow:0 2px 6px #00123317}
+.ua-invite {margin-top:16px;font-size:13px;color:var(--muted)}
+.ua-invite summary {cursor:pointer;width:max-content}
+.ua-invite[open] summary {margin-bottom:6px}
+.ua-invite small {color:var(--muted)}
+.ua-back-inline {display:inline-flex;align-items:center;gap:6px;margin-bottom:18px}
+.ua-auth-page .ua-wait {color:var(--muted)}
+@media(max-width:940px){
+ .ua-auth-page .ua-auth {grid-template-columns:minmax(0,1fr) minmax(384px,1.2fr)}
+ .ua-card {padding:36px 30px}
+}
+@media(max-width:760px){
+ .ua.ua-auth-page {padding:22px 16px}
+ .ua-auth-page .ua-auth {grid-template-columns:1fr;max-width:480px;border-radius:20px}
+ .ua-showcase {min-height:110px;justify-content:center;padding:22px 26px;background-position:60% 43%}
+ .ua-caption {display:none}
+ .ua-card {padding:26px clamp(17px,5vw,30px)}
+ .ua-card .ua-form h2 {font-size:25px}
+ .ua-card .ua-form>p {margin-bottom:18px}
+ .ua-card .ua-form .ua-input-wrap input {font-size:16px}
+ .ua-card .ua-form .ua-code-btn {font-size:13px;padding:0 10px}
+ .ua-card .ua-code {gap:6px}
+ .ua-card .ua-input-wrap {padding:0 10px;gap:6px}
 }
 /* Signed-in console */
 #app[data-layout=workspace] {background:#f4f7fb}
@@ -702,6 +753,8 @@
  .ag-clients button {font-size:13px;padding:8px 10px}
 }
 
+
+
 .ad10 {--blue:#1b5bce;--line:#e1e8f0;--muted:#596e87;display:grid;grid-template-columns:210px minmax(0,1fr);min-height:calc(100dvh - 40px);background:#f3f6fa;color:#142941;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;text-align:left}
 .ad10 * {box-sizing:border-box}
 .ad10 :is(h1,h2,h3,p,dl,dd){margin:0;letter-spacing:normal;color:inherit}
@@ -785,9 +838,30 @@
  .ad10 :is(th,td) {padding:10px 12px}
 }
 
-[data-theme=dark] .ua:has(.ua-auth) {background:#070f20;color:#e6f0ff}
-[data-theme=dark] .ua .ua-auth {background:#101e34;border-color:#273b56}
-[data-theme=dark] .ua-auth :is(p,.ua-switch) {color:#adc0da}
-[data-theme=dark] .ua-auth :is(a,.ua-code-status) {color:#94ccff}
-[data-theme=dark] .ua-auth :is(input,.ua-btn:not(.ua-primary)) {background:#122742;color:#e1efff;border-color:#38577f}
-[data-theme=dark] .ua-auth input::placeholder {color:#99afc9}
+/* User workspace. Keep admin and embedded previews independent. */
+[data-theme=dark] .ua-desk:has(.ua-top) {background:#070f20;color:#e6f0ff;color-scheme:dark}
+[data-theme=dark] .ua-desk :is(.ua-top,#ua-nav,.ua-stats,section,.ua-stock a,.ds-disks,.ds-stats>div,.ix-dialog) {
+ background:#101e34;color:#e6f0ff;border-color:#273b56
+}
+[data-theme=dark] .ua-desk :is(.ua-top a,.ua-top button,#ua-nav a,.nc-preview span,.nc-message h3,.ua-stats strong,.nc-wallet strong,.ua-person) {color:#e2ecff}
+[data-theme=dark] .ua-desk :is(p,small,#ua-nav small,.ua-stats a,.nc-sync,.nc-preview small,.ua-wallet small) {color:#adc0da}
+[data-theme=dark] .ua-desk :is(.ua-top strong,.ua-bar,.ua-stats a+a,.nc-message,.nc-filters,.ua-row,.ua-labels) {border-color:#293c57}
+[data-theme=dark] .ua-desk :is(.ua-tip,.ua-labels,.nc-preview:hover,.nc-unread,.ua-top button:hover,.ua-top a:hover,#ua-nav a:hover,#ua-nav a[aria-current]) {background:#193559;color:#a5d3ff}
+[data-theme=dark] .ua-desk :is(.ua-logo b,.nc-wallet>div:first-child strong,.nc-overview a:not(.ua-btn),.nc-actions a,.nc-center button:not(.ua-btn),.ua-empty a:not(.ua-btn)) {color:#84bdff}
+[data-theme=dark] .ua-desk :is(.ua-btn:not(.ua-primary),input:not([type=checkbox],[type=radio]),select,textarea) {background:#122742;color:#c9e3ff;border-color:#38577f}
+[data-theme=dark] .ua-desk .ua-btn:not(.ua-primary):hover {background:#204474}
+[data-theme=dark] .ua-desk :is(.ag-market,.ag-lead p,.ag-lead code,.ag-clients button:not([aria-pressed=true]),.ag-connect>div:nth-child(3),
+ .gm-head,.gm-host:hover,.gm-detail:not([hidden]),.gc-summary .ua-bar,.ix-command,.ix-book,.mc-versions span,.ds-source,.ds-dialog output,.ds-preset,
+ .fc-stats>div:first-child,.fc-label,.pc-caption,.pc .ua-password) {background:#192e4a;color:#c9def9;border-color:#314b6b}
+[data-theme=dark] .ua-desk :is(.ag-connect pre,.gm-detail b,.gc-host,.gc-host strong,.fc-stats strong,.ds-stats strong,.ds-disks h2,.ds-row strong,.ds-row b) {color:#e3efff}
+[data-theme=dark] .ua-desk :is(.gm-group>span,.gm-act .gm-more,.gc-choices span,.gc-images span,.gc-tabs button,.gc-summary dt,.ix-filters button,
+ .mc-bar nav a,.fc-note,.fc-foot,.fc-stats>div,.ag-form label,.ix-spec dt,.ds-personal,.ds-env) {color:#b3c8e1}
+[data-theme=dark] .ua-desk :is(.ag-market a,.ag-lead a,.ag-plan b,.ua-bar a:not(.ua-btn),.gm-price,.gc-rate,.mc-bar nav a[aria-current],
+ .fc-stats>div:first-child strong,.fc-tabs [aria-pressed=true],.fc-row button,.fc-foot button,.pc-row a,.gc-tabs button[aria-pressed=true]) {color:#8cc3ff}
+[data-theme=dark] .ua-desk :is(.gm-group button[aria-pressed=true],.gm-group button:hover,.gc-choices input:checked+span,.gc-images input:checked+span,
+ .ix-filters button[aria-pressed=true],.ag-market button) {background:#204575;color:#ddecff;border-color:#639aea}
+[data-theme=dark] .ua-desk .gm-stock {color:#56dec6}
+[data-theme=dark] .ua-desk .gm-low {color:#ffca80}
+[data-theme=dark] .ua-desk :is(.gm-host,.mc-card,.mc-actions,.pc-row,.fc-tabs,.fc-row,.gc-choices span,.gc-images span) {border-color:#354965}
+[data-theme=dark] .ua-desk :is(input,textarea)::placeholder {color:#99afc9}
+[data-theme=dark] .ua-desk :is(.gm-price strong,.ag-lead summary,.mc-bar nav a:hover) {color:#94ccff}

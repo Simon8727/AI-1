@@ -1,4 +1,5 @@
 (function(A){
+
   const CORE = [
     { category: 'c_02', name: 'AI算力', href: '#/gpu', mark: 'orbit-compute.svg', tone: 'compute',
        },
@@ -9,7 +10,7 @@
   ];
   const ENTERPRISE_APPLICATIONS = {
     category: 'c_03', track: 'enterprise', name: 'AI企业应用', path: '/agents/enterprise-applications',
-    mark: 'business-mark-applications.webp', tone: 'orange'
+    mark: 'orbit-agent.svg', tone: 'orange'
   };
 
   function isEnterpriseApplication(service) {
@@ -37,11 +38,11 @@ enterprise.desc='把文档问答、会议纪要、写作与表格整理融入日
 about.desc=company+'运营智算云创AICloud，为企业提供从 GPU 算力、模型接入到智能体开发与应用部署的服务。';
 function header(page){
  const links=menu.map(p=>'<a class="nav-link'+(p===page||page===enterprise&&p===CORE[2]?' active':'')+'" href="'+p.href+'"'+(p===page?' aria-current="page"':'')+'>'+p.name+'</a>').join('');
- return '<header class="topbar"><div class="topbar-inner"><a class="brand" href="#/"><span class="brand-mark">'+A.logoMark(20)+'</span><span><span class="brand-name">智算云创<b>AICloud</b></span><span class="brand-sub" style="display:block">AI资源与服务综合门户</span></span></a><nav class="nav" aria-label="主导航">'+links+'</nav><div class="top-actions">'+(page===home?'<button type="button" class="theme-toggle"></button>':'')+'<div class="account-links"></div></div><button class="menu-toggle" aria-label="导航菜单" aria-controls="mobile-nav" aria-expanded="false">'+A.icon('menu',19)+'</button></div><nav class="mobile-nav" id="mobile-nav" aria-label="移动导航">'+links+'</nav></header>';
+ return '<header class="topbar"><div class="topbar-inner"><a class="brand" href="#/"><span class="brand-mark">'+A.logoMark(20)+'</span><span><span class="brand-name">智算云创<b>AICloud</b></span><span class="brand-sub" style="display:block">AI资源与服务综合门户</span></span></a><nav class="nav" aria-label="主导航">'+links+'</nav><div class="top-actions">'+(page!==home?'<button type="button" class="theme-toggle"></button>':'')+'<div class="account-links"></div></div><button class="menu-toggle" aria-label="导航菜单" aria-controls="mobile-nav" aria-expanded="false">'+A.icon('menu',19)+'</button></div><nav class="mobile-nav" id="mobile-nav" aria-label="移动导航">'+links+'</nav></header>';
 }
-function applyTheme(btn){
- document.documentElement.dataset.theme=dark?'dark':'light';
- document.querySelector('meta[name="theme-color"]').content=dark?'#03091c':'#f3f9ff';
+function applyTheme(btn,night=dark){
+ document.documentElement.dataset.theme=night?'dark':'light';
+ document.querySelector('meta[name="theme-color"]').content=night?'#03091c':'#f3f9ff';
  if(!btn)return;
  btn.title=dark?'切换日间模式':'切换夜间模式';
  btn.setAttribute('aria-label',btn.title);
@@ -49,10 +50,14 @@ function applyTheme(btn){
 }
 function cards(b){
  const pool=b===about?CORE.map(p=>[p.name,p.desc,p.href]):items.filter(t=>t[0]===(b===enterprise?'enterprise':b.category)).map(t=>t.slice(1));
- if(b===CORE[2])pool.unshift([enterprise.name,enterprise.desc,enterprise.href]);
+ const icons=b===CORE[1]?['message','image','code','database']:
+   b===CORE[2]?['book','route','target','server']:['cpu','layers','bot'];
  return pool.map(([name,desc,href],i)=>{
  const tag=href?'a':'article';
- return '<'+tag+' class="pub-card"'+(href?' href="'+href+'"':'')+'><small>0'+(i+1)+'</small><h2>'+name+(href?' '+A.icon('arrowUpRight',19):'')+'</h2><p>'+desc+'</p></'+tag+'>';
+ return `<${tag} class="pub-card"${href?' href="'+href+'"':''}>
+   <div class="pub-symbol">${A.icon(icons[i],23)}</div>
+   <div><h2>${name}${href?A.icon('arrowUpRight',18):''}</h2><p>${desc}</p></div>
+  </${tag}>`;
  }).join('');
 }
 const partnerOffers=[
@@ -156,7 +161,16 @@ async function bindPartner(panel,user){
 function detail(b){
  if(b===CORE[0])return partnerMarket();
  const back=b===enterprise?CORE[2]:home;
- return '<section class="section pub-detail"><div class="container"><div class="detail-hero home-tone-'+b.tone+'">'+businessMark(b)+'<div class="grow"><a class="pub-back" href="'+back.href+'">← '+back.name+'</a><h1>'+b.name+'</h1><p>'+b.desc+'</p></div></div><div class="pub-grid">'+cards(b)+'</div></div></section><footer class="pub-end">'+company+'</footer>';
+ return `<section class="container pub-detail">
+   <div class="pub-hero">
+    <div class="pub-intro"><a class="pub-back" href="${back.href}">${A.icon('arrowLeft',15)}${back.name}</a>
+     <h1>${b.name}</h1><p>${b.desc}</p>
+    </div>
+    <div class="pub-orbit" aria-hidden="true">${businessMark(b)}</div>
+   </div>
+   <div class="pub-grid">${cards(b)}</div>
+   ${b===CORE[2]?`<a class="pub-more" href="${enterprise.href}">查看企业应用 ${A.icon('arrowRight',16)}</a>`:''}
+  </section><footer class="pub-end">${company}</footer>`;
 }
 const accountPages = {
  '/admin':'运营管理后台',
@@ -172,6 +186,7 @@ function render(){
  const account=Object.hasOwn(accountPages,path);
  const page=account ? {name:accountPages[path]} : [...menu,enterprise].find(p=>p.href==="#"+path)||home;
  const isHome=page===home;
+ applyTheme(null,isHome || dark);
  const view=account?{html:''}:isHome?A.voyagePage(CORE,businessMark):{html:detail(page)};
  if(account && (path==='/admin' || path.startsWith('/console'))){
    unmount=null;
@@ -188,7 +203,7 @@ function render(){
  app.innerHTML=header(page)+'<main>'+view.html+'</main>';
  const panel=app.querySelector('.partner-demo');
  const tools=app.querySelector('.account-links');
- const guest='<a href="#/login">登录</a><a class="join" href="#/register">注册</a>';
+ const guest='<a href="#/login"'+(path==='/login'?' aria-current="page"':'')+'>登录</a><a class="join" href="#/register"'+(path==='/register'?' aria-current="page"':'')+'>注册</a>';
  tools.innerHTML=guest;
  if(window.AccountUI){
    AccountUI.session().then(user=>{
@@ -209,7 +224,7 @@ function render(){
    if(window.AccountUI) Promise.resolve(AccountUI.mount(main,path)).catch(failed);
    else failed();
  }
- if(isHome){
+ if(!isHome){
    const btn=app.querySelector('.theme-toggle');
    applyTheme(btn);
    btn.onclick=()=>{
@@ -226,7 +241,6 @@ function render(){
  document.title=(isHome?'智算云创AICloud · AI聚合云创平台':page.name+' · 智算云创AICloud');
  window.scrollTo(0,0);
 }
-applyTheme();
 window.addEventListener('pageshow',event=>{if(event.persisted)render()});
 window.addEventListener('hashchange',render);render();
 })(window.AIYC);

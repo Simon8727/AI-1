@@ -44,10 +44,11 @@
   const icon = name => window.AIYC.icon(name, 18);
   const link = (to, label, primary=false) => `<a href="#${to}" class="ua-btn${primary?' ua-primary':''}">${label}</a>`;
   const alertBox = '<div class="ua-notice" role="alert"></div>';
-  const report = (root, message) => {
+  const report = (root, message, tone = 'error') => {
     const box = root.querySelector('.ua-notice');
+    box.dataset.tone = message ? tone : '';
     box.textContent = message;
-    box.scrollIntoView({block:'nearest'});
+    if (message) box.scrollIntoView({block:'nearest'});
   };
 
   async function request(endpoint, data, full=false) {
@@ -67,37 +68,70 @@
   }
   const session = () => request('me');
 
-  function codeFields() {
-    return `<div class="ua-code">
-      <label>邮箱验证码<input name="code" placeholder="6 位数字" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
-      <button class="ua-btn" type="button">获取验证码</button>
-    </div>
-    <div class="ua-code-status" role="status"></div>`;
+  function codeFields(id = 'ua-code', label = '邮箱验证码') {
+    return `<div class="ua-field">
+      <label for="${id}">${label}</label>
+      <div class="ua-code">
+        <div class="ua-input-wrap">${icon('shieldCheck')}<input id="${id}" name="code" placeholder="6 位数字验证码" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></div>
+        <button class="ua-btn ua-code-btn" type="button">获取验证码</button>
+      </div>
+      <div class="ua-code-status" role="status"></div>
+    </div>`;
+  }
+
+  function passwordField(id, label, placeholder, name, autocomplete, extra = {}, labelRight = '') {
+    const min = extra.minlength ? ` minlength="${extra.minlength}"` : '';
+    return `<div class="ua-field">
+      <div class="ua-label-row"><label for="${id}">${label}</label>${labelRight}</div>
+      <div class="ua-input-wrap">${icon('lock')}<input id="${id}" type="password" name="${name}" autocomplete="${autocomplete}" placeholder="${placeholder}"${min} maxlength="128" required><button type="button" class="ua-eye" data-eye aria-label="显示密码" aria-pressed="false">${icon('eye')}</button></div>
+    </div>`;
   }
 
   function authForm(mode, next) {
     const signup = mode === 'register', reset = mode === 'reset', change = mode === 'password';
     const verify = signup || reset, login = mode === 'login';
-    const title = signup ? '邮箱注册' : reset ? '找回密码' : change ? '修改密码' : '登录智算云创';
+    const idPrefix = change ? 'ua-pw-' : 'ua-';
+    const title = signup ? '创建账号' : reset ? '找回密码' : change ? '修改密码' : '欢迎回来';
     const params = new URLSearchParams(location.hash.split('?')[1]);
     const referral = params.get('ref') || '';
     const code = /^ZJ[A-F0-9]{12}$/i.test(referral) ? referral.toUpperCase() : '';
     const query = '?next=' + encodeURIComponent(next || '/gpu') + (code ? '&ref='+code : '');
+    const tabs = reset ? `<a class="ua-back-inline" href="#/login${query}">${icon('arrowLeft')}返回登录</a>` : '';
+    const desc = change
+      ? '保存后，其他设备需要重新登录。'
+      : reset
+        ? '仅支持已验证的邮箱。老用户请先登录，在「账号安全」中验证邮箱。'
+        : signup
+          ? '验证邮箱，注册智算云创账号'
+          : '登录你的智算云创账号';
+    const identity = change
+      ? passwordField(idPrefix + 'old', '当前密码', '请输入当前密码', 'oldPassword', 'current-password')
+      : verify
+        ? `<div class="ua-field">
+            <label for="${idPrefix}email">邮箱地址</label>
+            <div class="ua-input-wrap">${icon('mail')}<input id="${idPrefix}email" type="email" name="email" placeholder="${reset?'请输入注册邮箱':'请输入常用邮箱'}" maxlength="254" autocomplete="username" autocapitalize="none" required></div>
+          </div>
+          ${codeFields(idPrefix + 'code')}`
+        : `<div class="ua-field">
+            <label for="${idPrefix}username">邮箱或用户名</label>
+            <div class="ua-input-wrap">${icon('user')}<input id="${idPrefix}username" name="username" placeholder="请输入邮箱或原用户名" maxlength="254" autocomplete="username" autocapitalize="none" required></div>
+          </div>`;
+    const forgot = login ? `<a class="ua-forgot" href="#/reset${query}">忘记密码？</a>` : '';
     return `<form class="ua-form" method="post">
+      ${tabs}
       <h2>${title}</h2>
-      <p>${change?'保存后，其他设备需要重新登录。':reset?'仅支持已验证的邮箱。老用户请先登录，在「账号安全」中验证邮箱。':signup?'邮箱将作为登录账号，请确认填写无误。':'使用智算云创账号登录本站。'}</p>
-      ${change ? '<label>当前密码<input type="password" name="oldPassword" autocomplete="current-password" required></label>' :
-        verify ? `<label>邮箱地址<input type="email" name="email" placeholder="${reset?'请输入注册邮箱':'请输入常用邮箱'}" maxlength="254" autocomplete="username" autocapitalize="none" required></label>
-          ${codeFields()}` :
-        '<label>邮箱或用户名<input name="username" placeholder="请输入邮箱或原用户名" maxlength="254" autocomplete="username" autocapitalize="none" required></label>'}
-      ${signup?`<label>邀请人邀请码（选填）<input name="inviteCode" value="${code}" maxlength="32" placeholder="填写后将绑定邀请人" autocomplete="off"></label>
-      <small>填写后，邀请人可查看邀请人数，不会看到你的邮箱。清空可不绑定。</small>`:''}
-      ${login?`<a class="ua-forgot" href="#/reset${query}">忘记密码？</a>`:''}
-      <label>${change||reset?'新密码':'密码'}<input type="password" name="password" autocomplete="${login?'current-password':'new-password'}" placeholder="${login?'请输入密码':'10–128 位，请勿复用其他网站密码'}" minlength="10" maxlength="128" required></label>
-      ${login?'':'<label>确认密码<input name="repeat" type="password" autocomplete="new-password" required></label>'}
+      <p>${desc}</p>
+      ${identity}
+      ${passwordField(idPrefix + 'pwd', change||reset?'新密码':'密码', login?'请输入密码':'请输入 10–128 位密码', 'password', login?'current-password':'new-password', login ? {} : { minlength: 10 }, forgot)}
+      ${login?'':passwordField(idPrefix + 'repeat', '确认密码', '请再次输入密码', 'repeat', 'new-password')}
+      ${signup?`<details class="ua-invite" ${code?'open':''}>
+        <summary>邀请码（选填）</summary>
+        <div class="ua-input-wrap">${icon('users')}<input aria-label="邀请人邀请码" name="inviteCode" value="${code}" maxlength="32" placeholder="请输入邀请码" autocomplete="off"></div>
+        <small>填写后会绑定邀请人，对方只能看到邀请人数。清空可取消绑定。</small>
+      </details>`:''}
       ${alertBox}
       <button class="ua-btn ua-primary" type="submit">${change?'保存新密码':reset?'重置密码':signup?'注册并登录':'登录'}</button>
-      ${change?'':`<div class="ua-switch">${reset?'':signup?'已有账号？':'还没有账号？'}<a href="#/${login?'register':'login'}${query}">${reset?'返回登录':signup?'直接登录':'立即注册'}</a></div>`}
+      ${change?'':`<div class="ua-switch">${reset?'记起密码了？':signup?'已有账号？':'还没有账号？'}<a href="#/${login?'register':'login'}${query}">${reset?'返回登录':signup?'直接登录':'立即注册'}</a></div>`}
     </form>`;
   }
 
@@ -141,9 +175,23 @@
   function bindAuth(root, mode, next) {
     const form = root.querySelector('form');
     if (form.elements.code) bindCode(form, mode);
+    form.querySelectorAll('[data-eye]').forEach(eye => {
+      eye.onclick = () => {
+        const input = eye.closest('.ua-input-wrap').querySelector('input');
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        eye.innerHTML = icon(show ? 'eyeOff' : 'eye');
+        eye.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+        eye.setAttribute('aria-pressed', String(show));
+      };
+    });
+    form.addEventListener('input', () => {
+      const box = form.querySelector('.ua-notice');
+      if (box && box.textContent) report(form, '');
+    });
     if (mode === 'login' && resetComplete) {
       resetComplete = false;
-      report(form,'密码已重置，请使用新密码登录。');
+      report(form,'密码已重置，请使用新密码登录。','success');
     }
     form.onsubmit = async e => {
       e.preventDefault();
@@ -153,21 +201,21 @@
       const button = form.querySelector('button[type=submit]');
       if (button.disabled) return;
       button.disabled = true;
+      form.inert=true;
       try {
         await request(mode, mode === 'password'
           ? {oldPassword:values.oldPassword, newPassword:values.password}
           : values);
         form.reset();
-        if (mode === 'password') report(form,'密码已更新，其他设备已退出登录。');
+        if (mode === 'password') report(form,'密码已更新，其他设备已退出登录。','success');
         else if (mode === 'reset') {
           resetComplete = true;
           location.replace('#/login?next=' + encodeURIComponent(next));
         } else location.hash = next;
       } catch (err) { report(form,err.message); }
-      finally { button.disabled = false; }
+      finally { button.disabled = false;form.inert=false; }
     };
   }
-
 
   async function loadWorkspace(user) {
     const state = await request('workspace', undefined, true);
@@ -1636,7 +1684,14 @@
     if (!user && !auth) { location.replace('#/login?next='+encodeURIComponent(next)); return; }
     if (auth && user) { location.replace('#'+next); return; }
     if (auth) {
-      box.innerHTML = `<div class="ua-auth"><div class="ua-art"><img src="assets/orbit-compute.svg" width="180" alt=""><h1>智算云创 AICloud</h1><p>本站账号与伴行账号相互独立。</p></div>${authForm(path.slice(1),next)}</div>`;
+      box.classList.add('ua-auth-page');
+      box.innerHTML = `<div class="ua-auth">
+        <div class="ua-showcase" aria-hidden="true">
+          <div class="ua-signature"><img src="assets/star-mark.svg" width="36" height="36" alt="">AICloud</div>
+          <div class="ua-caption"><span>智算云创</span><p>AI 算力 · 大模型 · 智能体开发</p></div>
+        </div>
+        <div class="ua-card">${authForm(path.slice(1),next)}</div>
+      </div>`;
       bindAuth(box,path.slice(1),next);
       return;
     }
