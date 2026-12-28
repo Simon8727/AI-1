@@ -32,7 +32,7 @@ const menu=[home,...CORE,about];
 const company='智建云（江西）信息科技有限公司';
 let unmount,dark=true;
 try{dark=localStorage.getItem('aiyc-night')!=='no'}catch{}
-const descriptions=['按显存和预算挑选 GPU，前往伴行算力租用训练、推理或渲染资源。','将语言、视觉和检索能力接入现有系统，让模型读懂企业资料并协助日常研发。','结合企业知识库与业务流程定制智能体，部署 AI 企业应用。'];
+const descriptions=['按任务类型、显存和预算选择显卡，前往伴行算力租用训练、推理或渲染资源。','将语言、视觉和检索能力接入现有系统，让模型读懂企业资料并协助日常研发。','结合企业知识库与业务流程定制智能体，部署 AI 企业应用。'];
 CORE.forEach((b,i)=>b.desc=descriptions[i]);
 enterprise.desc='把文档问答、会议纪要、写作与表格整理融入日常办公。';
 about.desc=company+'运营智算云创AICloud，为企业提供从 GPU 算力、模型接入到智能体开发与应用部署的服务。';
@@ -161,7 +161,7 @@ function detail(b){
  const back=b===enterprise?CORE[2]:home;
  const content=b===CORE[0]?partnerMarket():`<div class="pub-grid">${cards(b)}</div>`;
  return `<section class="container pub-detail">
-   <div class="pub-hero">
+   <div class="pub-hero${b===CORE[0]?" pub-hero--gpu":""}">
     <div class="pub-intro"><a class="pub-back" href="${back.href}">${A.icon('arrowLeft',15)}${back.name}</a>
      <h1>${b.name}</h1><p>${b.desc}</p>
     </div>
