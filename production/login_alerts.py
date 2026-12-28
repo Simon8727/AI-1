@@ -17,6 +17,8 @@ _failures = {}
 _sent = deque()
 _reasons = {
     "admin": "超级管理员账号已登录",
+    "elevated": "超级管理员已完成双重验证，获得 30 分钟后台访问权限",
+    "changed": "管理员会话的 IP 地址或浏览器标识发生变化，后台权限已撤销，请重新验证",
     "network": "账号从新的 IP 地址登录",
     "device": "账号使用新的浏览器或设备登录",
     "both": "账号从新的 IP 地址和浏览器或设备登录",
@@ -118,13 +120,14 @@ def enqueue(alert):
     address, reason = alert
     now = time.monotonic()
     # Separate cooldowns so a burst of failed attempts cannot suppress a successful login notice.
-    key = (address, reason == "failed")
+    privileged = reason in ("admin", "elevated", "changed")
+    key = (address, reason if privileged or reason == "failed" else "login")
     with _lock:
         while _sent and _sent[0][0] <= now - 3600:
             _sent.popleft()
         if any(k == key and then > now - 900 for then, k in _sent):
             return
-        if len(_sent) >= (64 if reason == "admin" else 60) or not _slots.acquire(False):
+        if len(_sent) >= (64 if privileged else 60) or not _slots.acquire(False):
             print("Login alert capacity reached", flush=True)
             return
         _sent.append((now, key))

@@ -314,30 +314,38 @@ def queue_mail(key, entry, code):
 admin_access = {}
 
 
-def elevated(sid):
+def elevated(sid, context, user):
     with CODE_LOCK:
-        return admin_access.get(sid, 0) > time.monotonic()
+        entry = admin_access.get(sid)
+        if not entry or entry[0] <= time.monotonic():
+            admin_access.pop(sid, None)
+            return False
+        if entry[1] == context:
+            return True
+        del admin_access[sid]
+    login_alerts.enqueue((user["username"], "changed"))
+    return False
 
 
-def verify_admin(db, sid, data):
+def verify_admin(db, sid, data, context):
     user = binding_user(db, sid)
     if not is_admin(db, user):
         raise Failure(403, "仅超级管理员可访问")
     try:
-        consume_code(user["username"], "admin-access", data.get("code"), sid)
+        consume_code(user["username"], "admin-access", data.get("code"), (sid, context))
     except Failure:
         login_alerts.failed(db, user)
         raise
     with CODE_LOCK:
         now = time.monotonic()
         for key in list(admin_access):
-            if admin_access[key] <= now:
+            if admin_access[key][0] <= now:
                 del admin_access[key]
-        admin_access[sid] = now + 1800
+        admin_access[sid] = (now + 1800, context)
     return user
 
 
-def issue_code(db, data, sid):
+def issue_code(db, data, sid, context):
     purpose = data.get("purpose")
     if not isinstance(purpose, str) or purpose not in PURPOSES:
         raise Failure(400, "请选择验证码用途")
@@ -371,7 +379,7 @@ def issue_code(db, data, sid):
                 del codes[old]
         if key in codes and codes[key]["until"] > now + 240:
             raise Failure(429, "请在 60 秒后重新获取验证码")
-        entry = {"until": now + 300, "tries": 5, "credential": sid if purpose == "admin-access" else (user["verifier"] if user else None),
+        entry = {"until": now + 300, "tries": 5, "credential": (sid, context) if purpose == "admin-access" else (user["verifier"] if user else None),
                  "mac": hmac.digest(CODE_KEY, code.encode(), "sha256")}
         codes[key] = entry
     # The HTTP result and cooldown do not reveal whether an address can reset a password.
@@ -607,12 +615,14 @@ def partner_action(db, action, data, sid):
                              "invited": count, "referred": bool(row["inviter_id"])}}
 
 
-def authenticate(db, action, data, sid):
+def authenticate(db, action, data, sid, context=None):
     if action == "code":
-        issue_code(db, data, sid)
+        issue_code(db, data, sid, context)
         return None, None
     if action == "logout":
         db.execute("DELETE FROM sessions WHERE digest=?", (sid,))
+        with CODE_LOCK:
+            admin_access.pop(sid, None)
         return None, ""
 
     if action in ("sms-login", "sms-bind", "wechat-login"):
@@ -1173,7 +1183,7 @@ def agent_action(db, action, data, authorization, sid):
     return {"deployment": deployments(db, uid, key_id, iid)[0]}
 
 
-def workspace(db, action, data, sid, ip=""):
+def workspace(db, action, data, sid, ip, context):
     # Serialize inventory checks with writes, including simultaneous power-on requests.
     db.execute("BEGIN" if action in WORKSPACE_READS or action == "admin" else "BEGIN IMMEDIATE")
     user, _ = authenticate(db, "me", {}, sid)
@@ -1185,7 +1195,7 @@ def workspace(db, action, data, sid, ip=""):
     if action in ("admin", "admin-action"):
         if not is_admin(db, user):
             raise Failure(403, "仅超级管理员可访问")
-        if not elevated(sid):
+        if not elevated(sid, context, user):
             raise Failure(403, "请重新进入管理后台完成双重验证")
         return user, admin_request(db, user, action, data, ip, Failure, GPU_CATALOG, CAPACITY)
     if action == "login-history":
@@ -1431,6 +1441,7 @@ class Handler(BaseHTTPRequestHandler):
         authorization = self.headers.get("Authorization")
         # nginx overwrites this header and the service only listens on loopback.
         ip = self.headers.get("X-Real-IP", self.client_address[0])[:64]
+        context = (ip, self.headers.get("User-Agent", "")[:256])
         if self.command == "POST":
             data = self.read_json(action != "recommend" and not (action == "deploy" and authorization is not None))
             limit = 600 if action == "admin" else 10 if action in ("register", "code", "reset", "sms-code") else 40
@@ -1460,13 +1471,14 @@ class Handler(BaseHTTPRequestHandler):
             if action in ("recommend", "deploy", "deployments"):
                 return agent_action(db, action, data, authorization, sid), None
             if action == "admin-verify":
-                user = verify_admin(db, sid, data)
+                user = verify_admin(db, sid, data, context)
+                alert = (user["username"], "elevated")
             elif action in ("partner", "partner-click"):
                 user, extra = partner_action(db, action, data, sid)
             elif action in WORKSPACE_ACTIONS:
-                user, extra = workspace(db, action, data, sid, ip)
+                user, extra = workspace(db, action, data, sid, ip, context)
             else:
-                user, token = authenticate(db, action, data, sid)
+                user, token = authenticate(db, action, data, sid, context)
                 if action in ("register", "login", "sms-login", "sms-bind", "wechat-login"):
                     db.execute("""INSERT INTO login_events(user_id,action,ip,agent,created_at)
                                   VALUES(?,?,?,?,?)""", (user["id"], action, ip, self.headers.get("User-Agent", "")[:256],
@@ -1479,7 +1491,7 @@ class Handler(BaseHTTPRequestHandler):
             login_alerts.enqueue(alert)
         return {**extra, "user": None if not user else {
             "id": user["id"], "username": user["username"], "channel": user["channel"],
-            "loginMethod": login_method(user), "createdAt": user["created_at"], "emailVerified": email_verified, "isAdmin": admin, **({"adminVerified": elevated(sid) and not token} if admin else {})}}, token
+            "loginMethod": login_method(user), "createdAt": user["created_at"], "emailVerified": email_verified, "isAdmin": admin, **({"adminVerified": not token and elevated(sid, context, user)} if admin else {})}}, token
 
     def handle_mcp(self):
         if self.headers.get("Origin") not in (None, ORIGIN):

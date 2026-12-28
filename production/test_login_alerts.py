@@ -82,6 +82,11 @@ class AlertTests(unittest.TestCase):
         alerts.enqueue(self.event(admin=True))
         self.assertEqual(self.smtp.call_count, 3)
 
+    def test_admin_events_have_distinct_cooldowns(self):
+        for reason in ("admin", "elevated", "changed", "failed") * 2:
+            alerts.enqueue((self.address, reason))
+        self.assertEqual(self.client.send_message.call_count, 4)
+
     def test_tls_and_no_private_data(self):
         self.event()
         alerts.enqueue(self.event("198.51.100.1", "secret-device-string"))

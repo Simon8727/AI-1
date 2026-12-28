@@ -54,6 +54,28 @@ class AdminAPI(unittest.TestCase):
         with patch.dict(account.admin_access, {}, clear=True):
             self.request("admin", params, cookie, 403)
 
+    def test_admin_context_and_notice(self):
+        uid, cookie = self.owner(ADMIN)
+        self.request("code", dict(purpose="admin-access", password=PASSWORD), cookie)
+        data = dict(code=self.sender.call_args.args[2])
+        with patch.object(account.login_alerts, "enqueue") as notify:
+            self.request("admin-verify", data, cookie, 400, headers={"User-Agent": "different"})
+            notify.assert_not_called()
+            self.request("admin-verify", data, cookie)
+            notify.assert_called_once_with((ADMIN, "elevated"))
+            self.request("admin", dict(userId=uid, view="overview"), cookie, 403,
+                         headers={"X-Real-IP": "192.0.2.44"})
+            notify.assert_called_with((ADMIN, "changed"))
+            self.assertFalse(self.request("me", cookie=cookie)[0]["user"]["adminVerified"])
+
+    def test_admin_timeout_and_logout(self):
+        uid, cookie = self.owner(ADMIN)
+        self.elevate(cookie)
+        with patch.object(account.time, "monotonic", return_value=account.time.monotonic()+1801):
+            self.request("admin", dict(userId=uid, view="overview"), cookie, 403)
+        self.request("logout", {}, cookie)
+        self.request("admin", dict(userId=uid, view="overview"), cookie, 401)
+
     def users(self):
         self.aid, self.admin = self.owner(ADMIN.upper())
         self.uid, self.member = self.owner(MEMBER)

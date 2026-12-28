@@ -49,12 +49,12 @@ class Accounts(unittest.TestCase):
         self.sender.assert_called_once()
         return self.sender.call_args.args[2]
 
-    def request(self, route, data=None, cookie="", status=200, origin=account.ORIGIN):
+    def request(self, route, data=None, cookie="", status=200, origin=account.ORIGIN, headers=None):
         conn = http.client.HTTPConnection(*self.server.server_address, timeout=10)
         self.addCleanup(conn.close)
         conn.request("GET" if data is None else "POST", account.PREFIX + route,
                      json.dumps(data) if data is not None else None,
-                     {"Cookie": cookie, "Origin": origin, "Content-Type": "application/json"})
+                     {"Cookie": cookie, "Origin": origin, "Content-Type": "application/json", **(headers or {})})
         response = conn.getresponse()
         body = json.loads(response.read())
         self.assertEqual(status, response.status, body)
