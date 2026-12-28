@@ -73,9 +73,6 @@ def send(phone, code):
     if not (isinstance(phone, str) and re.fullmatch(r"1[3-9][0-9]{9}", phone)
             and isinstance(code, str) and re.fullmatch(r"[0-9]{6}", code)):
         raise ValueError("短信参数错误")
-    allow = os.getenv("SMS_TEST_PHONE_SHA256")
-    if allow and not hmac.compare_digest(sha256(phone.encode()).hexdigest(), allow):
-        raise RuntimeError("短信登录正在验证")
     key, secret, token, sign, template = settings
     query = urlencode(sorted({
         "PhoneNumbers": phone,

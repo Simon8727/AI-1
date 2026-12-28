@@ -83,7 +83,7 @@ def backup(db, directory, cert, keep=14):
     return target
 
 
-def restore(archive, key, output):
+def restore(archive, key, output, passphrase_stdin=False):
     match = ARCHIVE.fullmatch(archive.name)
     if not match or checksum(archive) != match.group(1):
         raise ValueError("Archive filename or checksum mismatch")
@@ -94,7 +94,8 @@ def restore(archive, key, output):
         # CMS can write unauthenticated bytes before tag verification finishes.
         # Do not open SQLite or publish anything until OpenSSL reports success.
         subprocess.run(["openssl", "cms", "-decrypt", "-binary", "-inform", "DER",
-                        "-in", archive, "-inkey", key, "-out", plain], check=True)
+                        "-in", archive, "-inkey", key, "-out", plain,
+                        *(["-passin", "stdin"] if passphrase_stdin else [])], check=True)
         with closing(sqlite3.connect(plain.resolve().as_uri() + "?mode=ro", uri=True)) as recovered:
             check(recovered)
         publish(plain, output)
@@ -112,5 +113,7 @@ if __name__ == "__main__":
             sub.add_argument("--" + name, type=Path, required=True)
         if fn is backup:
             sub.add_argument("--keep", type=int, default=14)
+        else:
+            sub.add_argument("--passphrase-stdin", action="store_true")
     options = vars(parser.parse_args())
     print(options.pop("callback")(**options))

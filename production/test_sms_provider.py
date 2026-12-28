@@ -24,11 +24,14 @@ class SmsProviderTests(unittest.TestCase):
                     sms.send("13000000000", "012345")
         connect.assert_not_called()
 
-    def test_canary(self, connect):
-        with patch.dict(os.environ, SMS_TEST_PHONE_SHA256="0" * 64):
-            with self.assertRaises(RuntimeError):
-                sms.send("13000000000", "123456")
-        connect.assert_not_called()
+    def test_public_login_with_distinct_numbers(self, connect):
+        conn = connect.return_value
+        conn.getresponse.return_value.status = 200
+        conn.getresponse.return_value.read.return_value = b'{"Code":"OK"}'
+        for phone in ("13000000000", "18900000001"):
+            sms.send(phone, "123456")
+            self.assertEqual(parse_qs(conn.request.call_args.args[1][2:])["PhoneNumbers"], [phone])
+        self.assertEqual(conn.request.call_count, 2)
 
     def test_role_rotation(self, connect):
         import tempfile
