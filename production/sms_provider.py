@@ -1,0 +1,75 @@
+"""Aliyun SendSms, mainland numbers and a single approved ${code} template."""
+from contextlib import closing
+from datetime import datetime, timezone
+from hashlib import sha256
+import hmac
+from http.client import HTTPSConnection, HTTPException
+import json
+import os
+import re
+import secrets
+from urllib.parse import quote, urlencode
+
+
+HOST = "dysmsapi.aliyuncs.com"
+ALGORITHM = "ACS3-HMAC-SHA256"
+EMPTY_HASH = sha256(b"").hexdigest()
+
+
+def _settings():
+    return tuple(os.getenv(key, "").strip() for key in (
+        "SMS_ACCESS_KEY_ID", "SMS_ACCESS_KEY_SECRET", "SMS_SIGN_NAME", "SMS_TEMPLATE_CODE"))
+
+
+def ready():
+    key, secret, sign, template = _settings()
+    return bool(key and secret and sign and re.fullmatch(r"SMS_[0-9]+", template))
+
+
+def _headers(query, key, secret):
+    # ACS3 signs the exact encoded query, canonical headers and body hash.
+    headers = {
+        "host": HOST,
+        "x-acs-action": "SendSms",
+        "x-acs-content-sha256": EMPTY_HASH,
+        "x-acs-date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "x-acs-signature-nonce": secrets.token_hex(16),
+        "x-acs-version": "2017-05-25",
+    }
+    names = ";".join(sorted(headers))
+    fields = "".join(f"{k}:{v}\n" for k, v in sorted(headers.items()))
+    canonical = "\n".join(("POST", "/", query, fields, names, EMPTY_HASH))
+    message = ALGORITHM + "\n" + sha256(canonical.encode()).hexdigest()
+    signature = hmac.new(secret.encode(), message.encode(), sha256).hexdigest()
+    headers["Authorization"] = (
+        f"{ALGORITHM} Credential={key},SignedHeaders={names},Signature={signature}")
+    return headers
+
+
+def send(phone, code):
+    if not ready():
+        raise RuntimeError("短信服务未配置")
+    if not (isinstance(phone, str) and re.fullmatch(r"1[3-9][0-9]{9}", phone)
+            and isinstance(code, str) and re.fullmatch(r"[0-9]{6}", code)):
+        raise ValueError("短信参数错误")
+    key, secret, sign, template = _settings()
+    query = urlencode(sorted({
+        "PhoneNumbers": phone,
+        "SignName": sign,
+        "TemplateCode": template,
+        "TemplateParam": json.dumps({"code": code}, separators=(",", ":")),
+    }.items()), quote_via=quote)
+    # Never follow redirects or retry an ambiguous (possibly billed) request.
+    try:
+        # The loopback relay passes TLS through. SNI and hostname validation stay on HOST.
+        port = 18443 if os.getenv("SMS_LOOPBACK_PROXY") == "1" else 443
+        with closing(HTTPSConnection(HOST, port=port, timeout=5)) as conn:
+            conn.request("POST", "/?" + query, headers=_headers(query, key, secret))
+            response = conn.getresponse()
+            if response.status == 200:
+                result = json.loads(response.read(16384))
+                if isinstance(result, dict) and result.get("Code") == "OK":
+                    return
+    except (OSError, HTTPException, ValueError, RecursionError):
+        pass
+    raise RuntimeError("短信发送失败")

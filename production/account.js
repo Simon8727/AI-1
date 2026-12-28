@@ -59,7 +59,7 @@
     }).catch(() => { throw Error('无法连接账号服务，请稍后重试。'); });
     if (endpoint === 'me' && response.status === 401) return null;
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !('user' in result)) {
+    if (!response.ok || (!['providers','wechat-start','sms-code'].includes(endpoint) && !('user' in result))) {
       const error = Error(result.error || '账号服务暂时不可用，请稍后重试。');
       error.status = response.status;
       throw error;
@@ -87,7 +87,7 @@
     </div>`;
   }
 
-  function authForm(mode, next) {
+  function authForm(mode, next, method='email', providers={}, binding=false) {
     const signup = mode === 'register', reset = mode === 'reset', change = mode === 'password';
     const verify = signup || reset, login = mode === 'login';
     const idPrefix = change ? 'ua-pw-' : 'ua-';
@@ -96,7 +96,27 @@
     const referral = params.get('ref') || '';
     const code = /^ZJ[A-F0-9]{12}$/i.test(referral) ? referral.toUpperCase() : '';
     const query = '?next=' + encodeURIComponent(next || '/gpu') + (code ? '&ref='+code : '');
-    const tabs = reset ? `<a class="ua-back-inline" href="#/login${query}">${icon('arrowLeft')}返回登录</a>` : '';
+    const methods=[['sms','手机验证码'],['wechat','微信扫码'],['email','邮箱登录']]
+      .filter(([id])=>id==='email'||providers[id]);
+    const tabs = login && methods.length>1
+      ? `<nav class="ua-tabs ua-methods" aria-label="登录方式">${methods.map(([key,label])=>`<button type="button" data-method="${key}" aria-pressed="${key===method}">${label}</button>`).join('')}</nav>`
+      : reset ? `<a class="ua-back-inline" href="#/login${query}">${icon('arrowLeft')}返回登录</a>` : '';
+    if (login && method !== 'email') {
+      const sms = method==='sms';
+      const enabled = providers[method]===true;
+      return `<form class="ua-form" method="post">${binding?'<a class="ua-back-inline" href="#/console/security">返回账号安全</a>':tabs}
+        <h2>${binding?'绑定'+(sms?'手机号':'微信'):title}</h2>
+        <p>${binding?'绑定后可使用此方式登录当前账号。请仅绑定本人持有的账号。':(sms?'首次验证手机号将创建新账号。':'请在微信官方页面扫码，并在手机上确认登录。')+'已有邮箱账号请先用邮箱登录，在账号安全中绑定。'}</p>
+        ${!enabled ? `<div class="ua-provider-note">${icon('shield')}<div><strong>${sms?'短信验证码':'微信扫码'}暂未开放</strong><br>请先使用邮箱登录或注册。</div></div>`
+        : sms ? `<div class="ua-field"><label for="ua-phone">手机号</label>
+          <div class="ua-input-wrap">${icon('phone')}<span class="ua-country">+86</span><input id="ua-phone" name="phone" type="tel" inputmode="numeric" pattern="1[3-9][0-9]{9}" maxlength="11" autocomplete="tel-national" placeholder="请输入 11 位手机号" required></div>
+          </div>${codeFields('ua-sms-code','短信验证码')}`
+        : `<div class="ua-provider-note ua-wechat">${icon('shieldCheck')}<div><strong>微信安全授权</strong><br>授权后自动返回智算云创。</div></div>`}
+        ${alertBox}
+        ${enabled?`<button class="ua-btn ua-primary" type="submit">${binding?(sms?'确认绑定手机号':'前往微信扫码绑定'):(sms?'验证并登录':'前往微信扫码登录')}</button>`:binding?'':'<button class="ua-btn ua-primary" data-method="email" type="button">使用邮箱登录</button>'}
+        ${binding?'':`<div class="ua-switch">还没有邮箱账号？<a href="#/register${query}">邮箱注册</a></div>`}
+      </form>`;
+    }
     const desc = change
       ? '保存后，其他设备需要重新登录。'
       : reset
@@ -138,18 +158,24 @@
   function bindCode(form, purpose, accountEmail) {
     const button = form.querySelector('.ua-code button');
     const status = form.querySelector('.ua-code-status');
-    const {email, code} = form.elements;
-    if (email) email.oninput = () => { code.value = ''; status.textContent = ''; };
+    const {email, phone, code} = form.elements;
+    const field = phone || email;
+    if (field) field.oninput = () => { code.value = ''; status.textContent = ''; };
     button.onclick = async () => {
-      if (email && !email.reportValidity()) return;
+      if (field && !field.reportValidity()) return;
+      const admin = purpose === 'admin-access';
+      if (admin && !form.elements.password.reportValidity()) return;
       button.disabled = true;
-      if (email) email.readOnly = true;
+      if (field) field.readOnly = true;
       button.textContent = '发送中…';
       form.querySelector('.ua-notice').textContent = '';
       status.textContent = '';
       try {
-        await request('code', {email:accountEmail || email.value, purpose});
-        status.textContent = purpose === 'reset'
+        const result = phone
+          ? await request('sms-code', {phone:phone.value,bind:purpose==='sms-bind'}, true)
+          : await request('code', admin ? {purpose, password:form.elements.password.value} : {email:accountEmail || email.value, purpose}, true);
+        if (phone && !result.ok) throw Error('短信发送失败，请稍后重试。');
+        status.textContent = phone ? '短信已发送，请查收验证码。' : purpose === 'reset'
           ? '若该邮箱已注册并验证，将收到验证码，5 分钟内有效。'
           : '请查收邮箱验证码，5 分钟内有效。';
         code.value = '';
@@ -167,14 +193,44 @@
         report(form, err.message);
         button.disabled = false;
         button.textContent = '重新发送';
-      } finally { if (email) email.readOnly = false; }
+      } finally { if (field) field.readOnly = false; }
     };
   }
 
   let resetComplete = false;
+  const wxKey='zjyc.wechat.redirect';
+  function showLogin(card,next,providers,method,binding=false) {
+    card.innerHTML=authForm('login',next,method,providers,binding);
+    const form=card.querySelector('form');
+    form.querySelectorAll('[data-method]').forEach(button=>{
+      button.onclick=()=>{
+        if (button.dataset.method===method || form.inert) return;
+        showLogin(card,next,providers,button.dataset.method);
+        card.querySelector('[data-method][aria-pressed="true"]')?.focus();
+      };
+    });
+    if (method==='email') return bindAuth(card,'login',next);
+    if (!providers[method]) { form.onsubmit=e=>e.preventDefault(); return; }
+    if (method==='sms') return bindAuth(card,binding?'sms-bind':'sms-login',next);
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if (form.inert) return;
+      form.inert=true;
+      try {
+        const result=await request('wechat-start',{bind:binding},true);
+        const url=new URL(result.url);
+        const state=url.searchParams.get('state');
+        if (url.origin!=='https://open.weixin.qq.com'||!state) throw Error('微信授权地址无效，请稍后重试。');
+        if (!form.isConnected) return;
+        sessionStorage.setItem(wxKey,JSON.stringify({state,next}));
+        window.addEventListener('pageshow',()=>{form.inert=false;},{once:true});
+        location.assign(url.href);
+      } catch(err) {form.inert=false;report(form,err.message);}
+    };
+  }
   function bindAuth(root, mode, next) {
     const form = root.querySelector('form');
-    if (form.elements.code) bindCode(form, mode);
+    if (form.elements.code) bindCode(form, mode==='admin-verify'?'admin-access':mode);
     form.querySelectorAll('[data-eye]').forEach(eye => {
       eye.onclick = () => {
         const input = eye.closest('.ua-input-wrap').querySelector('input');
@@ -203,6 +259,12 @@
       button.disabled = true;
       form.inert=true;
       try {
+        if (mode==='admin-verify') {
+          await request(mode, {code:values.code});
+          form.reset();
+          if (form.isConnected) location.reload();
+          return;
+        }
         await request(mode, mode === 'password'
           ? {oldPassword:values.oldPassword, newPassword:values.password}
           : values);
@@ -216,6 +278,7 @@
       finally { button.disabled = false;form.inert=false; }
     };
   }
+
 
   async function loadWorkspace(user) {
     const state = await request('workspace', undefined, true);
@@ -1271,7 +1334,8 @@
     const nickname=profile.nickname||user.username.split('@')[0];
     const verified=user.emailVerified && user.username.includes('@');
     const mask=email=>email.replace(/^(.).*@/,'$1***@');
-    const status=verified?'邮箱已验证':user.username.includes('@')?'邮箱待验证':'用户名登录';
+    const passwordless=['sms','wechat'].includes(user.loginMethod);
+    const status=verified?'邮箱已验证':user.username.includes('@')?'邮箱待验证':passwordless?(user.loginMethod==='sms'?'手机验证码登录':'微信扫码登录'):'用户名登录';
     const row=(mark,title,subtitle,control)=>`<div class="pc-row">${icon(mark)}<div><strong>${title}</strong><small>${subtitle}</small></div>${control}</div>`;
     const result='<div class="pc-result" role="status"></div>';
     page.classList.add('pc');
@@ -1362,18 +1426,27 @@
     }
     const verify=user.username.includes('@')&&!verified;
     panel.innerHTML=`<div class="pc-caption">正式账号 · ${esc(mask(user.username))}</div>
-      ${row('mail','登录邮箱',status,verify?'<button class="ua-btn" data-verify>验证邮箱</button>':'<span class="pc-ok">'+(verified?'已绑定':'未绑定')+'</span>')}
+      <div class="pc-providers">正在读取登录方式…</div>
+      ${passwordless?'':row('mail','登录邮箱',status,verify?'<button class="ua-btn" data-verify>验证邮箱</button>':'<span class="pc-ok">'+(verified?'已绑定':'未绑定')+'</span>')}
       ${verify?`<form class="ua-form ua-verify" hidden method="post"><p>验证码将发至登录邮箱。验证后可用它找回密码。</p>
         ${codeFields()}${alertBox}<button class="ua-btn ua-primary" type="submit">确认验证</button></form>`:''}
-      ${row('lock','登录密码','修改后其他设备将退出登录。','<button class="ua-btn" data-real>修改登录密码</button>')}
+      ${passwordless?'':row('lock','登录密码','修改后其他设备将退出登录。','<button class="ua-btn" data-real>修改登录密码</button>')}
       <div class="ua-password" hidden></div>
       <div class="pc-caption">模拟体验 · 不影响正式登录和密码找回</div>
       ${row('mail','模拟邮箱',settings.email?esc(mask(settings.email)):'尚未绑定，使用页面内的模拟验证码。',
         `<button class="ua-btn" data-email>${settings.email?'模拟换绑':'模拟绑定'}</button>`)}
       ${row('shield','模拟修改密码','使用演示密码练习修改流程，不保存密码。','<button class="ua-btn" data-demo>体验改密</button>')}
       ${result}<dialog class="ix-dialog ds-dialog"></dialog>`;
+    const methods=panel.querySelector('.pc-providers');
+    request('providers',undefined,true).then(providers=>{
+      methods.innerHTML=[['sms','手机号','phone'],['wechat','微信','shieldCheck']].map(([method,label,mark])=>{
+        const bound=providers.bound?.[method];
+        return row(mark,label,method==='sms'?'短信验证码登录':'微信扫码登录',bound?'<span class="pc-ok">已绑定</span>':
+          providers[method]?`<a class="ua-btn" href="#/login?bind=${method}">绑定${label}</a>`:'<small>暂未开放</small>');
+      }).join('');
+    }).catch(()=>{methods.textContent='暂时无法读取其他登录方式。';});
     const real=panel.querySelector('.ua-password');
-    panel.querySelector('[data-real]').onclick=e=>{
+    if (!passwordless) panel.querySelector('[data-real]').onclick=e=>{
       real.hidden=!real.hidden;
       real.innerHTML=real.hidden?'':authForm('password');
       e.currentTarget.textContent=real.hidden?'修改登录密码':'收起';
@@ -1660,19 +1733,41 @@
 
 
   async function mount(root,path) {
-    root.innerHTML = '<div class="ua"><p class="ua-wait">正在检查登录状态…</p></div>';
+    const auth = ['/register','/login','/reset'].includes(path);
+    root.innerHTML = `<div class="ua${auth ? ' ua-auth-page' : ''}"><p class="ua-wait">正在检查登录状态…</p></div>`;
     const box = root.firstElementChild;
     let user;
+    const query=new URLSearchParams(location.hash.split('?')[1]);
+    const params=new URLSearchParams(location.search);
+    const wxState=params.get('state');
+    const validNext=value=>value==='/admin'||routes.some(([route])=>route===value)?value:'/gpu';
+    if (path==='/login' && wxState?.startsWith('zjyc')) {
+      history.replaceState(null,'',location.pathname+'#/login');
+      box.textContent='正在确认微信授权…';
+      try {
+        const pending=JSON.parse(sessionStorage.getItem(wxKey)||'null');
+        if (pending?.state!==wxState) throw Error('微信授权已过期，请重新扫码。');
+        sessionStorage.removeItem(wxKey);
+        const code=params.get('code');
+        if (!code) throw Error('未完成微信授权。');
+        await request('wechat-login',{code,state:wxState});
+        if (box.isConnected) location.replace('#'+validNext(pending.next));
+      } catch(err) {
+        box.innerHTML=`<div class="ua-wait" role="alert">${esc(err.message)} <button class="ua-btn" type="button">返回</button></div>`;
+        box.querySelector('button').onclick=()=>mount(root,path);
+      }
+      return;
+    }
     try { user = await session(); }
     catch (err) {
-      box.innerHTML = '<p class="ua-wait">账号服务暂时不可用。<button>重新连接</button></p>';
+      box.innerHTML = '<p class="ua-wait">账号服务暂时不可用。<button type="button" class="ua-btn">重新连接</button></p>';
       box.querySelector('button').onclick = () => mount(root,path);
       return;
     }
     if (!box.isConnected) return;
-    const auth = ['/register','/login','/reset'].includes(path);
-    const requested = auth ? new URLSearchParams(location.hash.split('?')[1]).get('next') : path;
-    const next = requested==="/admin" || routes.some(([route])=>route===requested) ? requested : '/gpu';
+    const binding=path==='/login' && ['sms','wechat'].includes(query.get('bind'));
+    if (binding && !user) { location.replace('#/login?next=%2Fconsole%2Fsecurity'); return; }
+    const next = binding?'/console/security':validNext(auth?query.get('next'):path);
     if (!user && path==='/console/agent') {
       box.classList.add('ua-desk');
       box.innerHTML=`<div class="ag-guest"><div class="ua-heading"><a href="#/"><img src="assets/star-mark.svg" alt="" width="25">智算云创 AICloud</a>
@@ -1682,23 +1777,40 @@
       return;
     }
     if (!user && !auth) { location.replace('#/login?next='+encodeURIComponent(next)); return; }
-    if (auth && user) { location.replace('#'+next); return; }
+    if (auth && user && !binding) { location.replace('#'+next); return; }
     if (auth) {
-      box.classList.add('ua-auth-page');
+      const providers=path==='/login'?await request('providers',undefined,true).catch(()=>({})):{};
+      if (!box.isConnected) return;
       box.innerHTML = `<div class="ua-auth">
         <div class="ua-showcase" aria-hidden="true">
           <div class="ua-signature"><img src="assets/star-mark.svg" width="36" height="36" alt="">AICloud</div>
           <div class="ua-caption"><span>智算云创</span><p>AI 算力 · 大模型 · 智能体开发</p></div>
         </div>
-        <div class="ua-card">${authForm(path.slice(1),next)}</div>
+        <div class="ua-card">${path==='/login'?'':authForm(path.slice(1),next)}</div>
       </div>`;
-      bindAuth(box,path.slice(1),next);
+      if (path==='/login') {
+        const method=binding?query.get('bind'):resetComplete||!providers.sms?'email':'sms';
+        showLogin(box.querySelector('.ua-card'),next,providers,method,binding);
+      } else bindAuth(box,path.slice(1),next);
       return;
     }
 
     if (path==='/admin') {
       if (!user.isAdmin) {
         box.innerHTML='<div class="ua-wait">此账号没有管理权限。<a href="#/console">返回用户控制台</a></div>';
+        return;
+      }
+      if (!user.adminVerified) {
+        box.classList.add('ua-auth-page');
+        box.innerHTML = `<div class="ua-card" style="width:min(100%,480px);margin:auto;background:var(--surface);border:1px solid var(--line);border-radius:20px">
+          <form class="ua-form" method="post">
+          <h2>管理员双重验证</h2><p>输入管理员密码后获取邮箱验证码。验证成功后，本次会话可管理网站 30 分钟。</p>
+          ${passwordField('admin-pwd','管理员密码','请输入账号密码','password','current-password')}
+          ${codeFields()} ${alertBox}
+          <button class="ua-btn ua-primary" type="submit">进入管理后台</button>
+          <div class="ua-switch"><a href="#/gpu">返回算力页</a></div>
+          </form></div>`;
+        bindAuth(box,'admin-verify',next);
         return;
       }
       return window.renderAdmin(root,user);

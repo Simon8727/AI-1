@@ -31,9 +31,33 @@ class AdminAPI(unittest.TestCase):
         binding.start()
         self.addCleanup(binding.stop)
 
+    def elevate(self, cookie):
+        self.request("code", dict(purpose="admin-access", password=PASSWORD), cookie)
+        code = self.sender.call_args.args[2]
+        self.request("admin-verify", dict(code=code), cookie)
+        return code
+
+    def test_admin_step_up(self):
+        uid, cookie = self.owner(ADMIN)
+        params = dict(userId=uid, view="overview")
+        self.request("admin", params, cookie, 403)
+        self.request("admin-action", dict(userId=uid), cookie, 403)
+        self.request("code", dict(purpose="admin-access", password="incorrect-password"), cookie, 401)
+        _, other = self.request("login", dict(email=ADMIN, password=PASSWORD))
+        self.request("code", dict(purpose="admin-access", password=PASSWORD), cookie)
+        code = self.sender.call_args.args[2]
+        self.request("admin-verify", dict(code=code), other, 400)
+        self.request("admin-verify", dict(code=code), cookie)
+        self.request("admin-verify", dict(code=code), cookie, 400)
+        self.request("admin", params, cookie)
+        self.request("admin", params, other, 403)
+        with patch.dict(account.admin_access, {}, clear=True):
+            self.request("admin", params, cookie, 403)
+
     def users(self):
         self.aid, self.admin = self.owner(ADMIN.upper())
         self.uid, self.member = self.owner(MEMBER)
+        self.elevate(self.admin)
 
     def view(self, view, **params):
         return self.request("admin", dict(userId=self.aid, view=view, **params), self.admin)[0]
@@ -115,6 +139,7 @@ class AdminAPI(unittest.TestCase):
         result, cookie = self.request("login", dict(email=ADMIN, password=PASSWORD))
         self.assertTrue(result["user"]["isAdmin"])
         account.initialize()
+        self.elevate(cookie)
         self.request("admin", dict(userId=uid, view="overview"), cookie)
 
     def test_authorization_and_protection(self):

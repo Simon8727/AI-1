@@ -1,5 +1,9 @@
 """Same-origin account API behind the local website's trusted nginx proxy."""
 import hashlib
+from urllib.parse import urlencode
+from urllib.request import urlopen
+import sms_provider
+import login_alerts
 import hmac
 import json
 import os
@@ -36,7 +40,7 @@ MAIL_SLOTS = threading.BoundedSemaphore(4)
 CODE_LOCK = threading.Lock()
 CODE_KEY = secrets.token_bytes(32)
 codes = {}
-PURPOSES = {"register": "注册账号", "reset": "重置密码", "verify": "验证已有账号邮箱"}
+PURPOSES = {"admin-access": "验证管理后台访问权限", "register": "注册账号", "reset": "重置密码", "verify": "验证已有账号邮箱"}
 WORKSPACE_ACTIONS = {"workspace", "profile", "create", "power", "restart", "release", "import",
                      "save-image", "delete-image", "expand", "billing", "recharge",
                      "dashboard", "messages", "read-message", "badge", "settings", "save-settings",
@@ -83,6 +87,11 @@ def initialize():
                 username TEXT NOT NULL UNIQUE COLLATE NOCASE,
                 salt BLOB NOT NULL, verifier BLOB NOT NULL,
                 channel TEXT NOT NULL, created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS login_identities (
+                provider TEXT NOT NULL, subject TEXT NOT NULL,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                PRIMARY KEY(provider, subject), UNIQUE(user_id, provider)
             );
             CREATE TABLE IF NOT EXISTS partner_members (
                 user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -301,11 +310,48 @@ def queue_mail(key, entry, code):
         raise
 
 
+# Elevation is bound to one live session, expires on restart and cannot outlive logout.
+admin_access = {}
+
+
+def elevated(sid):
+    with CODE_LOCK:
+        return admin_access.get(sid, 0) > time.monotonic()
+
+
+def verify_admin(db, sid, data):
+    user = binding_user(db, sid)
+    if not is_admin(db, user):
+        raise Failure(403, "仅超级管理员可访问")
+    try:
+        consume_code(user["username"], "admin-access", data.get("code"), sid)
+    except Failure:
+        login_alerts.failed(db, user)
+        raise
+    with CODE_LOCK:
+        now = time.monotonic()
+        for key in list(admin_access):
+            if admin_access[key] <= now:
+                del admin_access[key]
+        admin_access[sid] = now + 1800
+    return user
+
+
 def issue_code(db, data, sid):
     purpose = data.get("purpose")
     if not isinstance(purpose, str) or purpose not in PURPOSES:
         raise Failure(400, "请选择验证码用途")
-    address = login_name(data, purpose)
+    if purpose == "admin-access":
+        current = binding_user(db, sid)
+        if not is_admin(db, current):
+            raise Failure(403, "仅超级管理员可访问")
+        address = current["username"]
+        throttle(("admin-password", address), 8)
+        if not hmac.compare_digest(derive(password_field(data, "password"), current["salt"]), current["verifier"]):
+            login_alerts.failed(db, current)
+            raise Failure(401, "管理员密码错误")
+    else:
+        address = login_name(data, purpose)
     if not all(os.getenv(k) for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM")):
         raise Failure(503, "邮件服务尚未配置")
     user = db.execute("SELECT * FROM users WHERE username=?", (address,)).fetchone()
@@ -325,7 +371,7 @@ def issue_code(db, data, sid):
                 del codes[old]
         if key in codes and codes[key]["until"] > now + 240:
             raise Failure(429, "请在 60 秒后重新获取验证码")
-        entry = {"until": now + 300, "tries": 5, "credential": user["verifier"] if user else None,
+        entry = {"until": now + 300, "tries": 5, "credential": sid if purpose == "admin-access" else (user["verifier"] if user else None),
                  "mac": hmac.digest(CODE_KEY, code.encode(), "sha256")}
         codes[key] = entry
     # The HTTP result and cooldown do not reveal whether an address can reset a password.
@@ -383,6 +429,155 @@ def session_digest(headers):
     return None
 
 
+WX_COOKIE = "__Host-zjyc_wx"
+wx_states = {}
+
+
+def login_method(user):
+    if user["username"].startswith("微信用户·"):
+        return "wechat"
+    return "sms" if "****" in user["username"] else "email"
+
+
+def binding_user(db, sid):
+    user, _ = authenticate(db, "me", {}, sid)
+    if not user:
+        raise Failure(401, "请先登录原账号")
+    return user
+
+
+def mobile(data):
+    value = data.get("phone")
+    if not isinstance(value, str) or not re.fullmatch(r"1[3-9][0-9]{9}", value):
+        raise Failure(400, "请输入有效的中国大陆手机号")
+    return value
+
+
+def issue_sms(db, data, sid):
+    if not sms_provider.ready():
+        raise Failure(503, "短信登录尚未开通")
+    phone = mobile(data)
+    binding = data.get("bind") is True
+    if binding:
+        binding_user(db, sid)
+    throttle(("sms", phone), 5)
+    throttle(("sms-total",), 80)
+    key = (phone, "sms")
+    code = f"{secrets.randbelow(1000000):06d}"
+    with CODE_LOCK:
+        now = time.monotonic()
+        for old in list(codes):
+            if codes[old]["until"] <= now:
+                del codes[old]
+        if key in codes and codes[key]["until"] > now + 240:
+            raise Failure(429, "请在 60 秒后重新获取验证码")
+        entry = {"until": now + 300, "tries": 5, "credential": sid if binding else None,
+                 "mac": hmac.digest(CODE_KEY, code.encode(), "sha256")}
+        codes[key] = entry
+    try:
+        sms_provider.send(phone, code)
+    except Exception:
+        with CODE_LOCK:
+            if codes.get(key) is entry:
+                del codes[key]
+        raise Failure(503, "短信发送失败，请稍后再试") from None
+
+
+def wechat_ready():
+    return bool(os.getenv("WECHAT_APP_ID") and os.getenv("WECHAT_APP_SECRET"))
+
+
+def start_wechat(db, data, sid):
+    if not wechat_ready():
+        raise Failure(503, "微信登录尚未开通")
+    binding = data.get("bind") is True
+    if binding:
+        binding_user(db, sid)
+    state = "zjyc" + secrets.token_hex(24)
+    cookie = secrets.token_urlsafe(32)
+    with CODE_LOCK:
+        now = time.monotonic()
+        for key in list(wx_states):
+            if wx_states[key][0] <= now:
+                del wx_states[key]
+        if len(wx_states) >= 4096:
+            raise Failure(429, "请稍后重试")
+        wx_states[state] = (now + 300, digest(cookie), sid if binding else None)
+    query = urlencode(dict(appid=os.environ["WECHAT_APP_ID"], redirect_uri=ORIGIN + "/",
+                           response_type="code", scope="snsapi_login", state=state))
+    return {"url": "https://open.weixin.qq.com/connect/qrconnect?" + query + "#wechat_redirect"}, cookie
+
+
+def check_state(data, headers, sid):
+    jar = SimpleCookie()
+    try:
+        jar.load(headers.get("Cookie", ""))
+    except CookieError:
+        raise Failure(400, "微信登录已失效，请重新扫码") from None
+    cookie = jar[WX_COOKIE].value if WX_COOKIE in jar else ""
+    state = data.get("state")
+    with CODE_LOCK:
+        record = wx_states.get(state) if isinstance(state, str) else None
+        if (not record or record[0] <= time.monotonic() or not TOKEN.fullmatch(cookie)
+                or not hmac.compare_digest(record[1], digest(cookie))
+                or (record[2] and record[2] != sid)):
+            raise Failure(400, "微信登录已失效，请重新扫码")
+        del wx_states[state]
+    data["bind"] = bool(record[2])
+
+
+def wechat_subject(code):
+    if not isinstance(code, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,256}", code):
+        raise Failure(400, "请重新扫码授权")
+    appid = os.environ["WECHAT_APP_ID"]
+    query = urlencode(dict(appid=appid, secret=os.environ["WECHAT_APP_SECRET"],
+                           code=code, grant_type="authorization_code"))
+    try:
+        with urlopen("https://api.weixin.qq.com/sns/oauth2/access_token?" + query, timeout=6) as response:
+            result = json.loads(response.read(16384))
+    except Exception:
+        raise Failure(503, "微信服务暂时不可用") from None
+    if not isinstance(result, dict) or result.get("errcode") or not result.get("openid") or not result.get("access_token"):
+        raise Failure(400, "微信授权失败，请重新扫码")
+    return appid + ":" + result["openid"]
+
+
+def external_login(db, action, data, sid):
+    if action == "wechat-login":
+        if not wechat_ready():
+            raise Failure(503, "微信登录尚未开通")
+        provider, subject = "wechat", wechat_subject(data.get("code"))
+        binding = data["bind"]
+        label = "微信用户"
+    else:
+        if not sms_provider.ready():
+            raise Failure(503, "短信登录尚未开通")
+        provider, subject = "sms", mobile(data)
+        binding = action == "sms-bind"
+        if binding:
+            binding_user(db, sid)
+        consume_code(subject, "sms", data.get("code"), sid if binding else None)
+        label = subject[:3] + "****" + subject[-4:]
+    db.execute("BEGIN IMMEDIATE")
+    existing = db.execute("""SELECT users.* FROM users JOIN login_identities ON users.id=user_id
+                             WHERE provider=? AND subject=?""", (provider, subject)).fetchone()
+    if binding:
+        user = binding_user(db, sid)
+        if existing or db.execute("SELECT 1 FROM login_identities WHERE user_id=? AND provider=?",
+                                  (user["id"], provider)).fetchone():
+            raise Failure(409, "该登录方式已绑定，请使用原账号登录")
+        uid = user["id"]
+    elif existing:
+        return existing
+    else:
+        uid = secrets.token_hex(16)
+        db.execute("INSERT INTO users(id,username,salt,verifier,channel,created_at) VALUES(?,?,?,?,'zjyccloud',?)",
+                   (uid, label + "·" + uid[:10], secrets.token_bytes(16), secrets.token_bytes(32),
+                    datetime.now(timezone.utc).isoformat(timespec="seconds")))
+    db.execute("INSERT INTO login_identities VALUES(?,?,?)", (provider, subject, uid))
+    return db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+
+
 def ensure_partner(db, uid, inviter=None):
     db.execute("""INSERT INTO partner_members(user_id,invite_code,channel_code,inviter_id)
                   VALUES(?,?,?,?) ON CONFLICT(user_id) DO NOTHING""",
@@ -420,7 +615,9 @@ def authenticate(db, action, data, sid):
         db.execute("DELETE FROM sessions WHERE digest=?", (sid,))
         return None, ""
 
-    if action in ("me", "password", "verify"):
+    if action in ("sms-login", "sms-bind", "wechat-login"):
+        user = external_login(db, action, data, sid)
+    elif action in ("me", "password", "verify"):
         if action == "verify":
             db.execute("BEGIN IMMEDIATE")
         user = db.execute("""SELECT users.* FROM users JOIN sessions ON users.id=sessions.user_id
@@ -492,6 +689,7 @@ def authenticate(db, action, data, sid):
             user = db.execute("SELECT * FROM users WHERE username=?", (name,)).fetchone()
             test = derive(password, user["salt"] if user else bytes(16))
             if not user or not hmac.compare_digest(test, user["verifier"]):
+                login_alerts.failed(db, user)
                 raise Failure(401, "账号或密码错误")
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM users WHERE id=? AND verifier=?",
@@ -987,6 +1185,8 @@ def workspace(db, action, data, sid, ip=""):
     if action in ("admin", "admin-action"):
         if not is_admin(db, user):
             raise Failure(403, "仅超级管理员可访问")
+        if not elevated(sid):
+            raise Failure(403, "请重新进入管理后台完成双重验证")
         return user, admin_request(db, user, action, data, ip, Failure, GPU_CATALOG, CAPACITY)
     if action == "login-history":
         events = db.execute("""SELECT action,ip,agent,created_at FROM login_events
@@ -1195,6 +1395,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "private, no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if getattr(self, "wx_cookie", None):
+            self.send_header("Set-Cookie", f"{WX_COOKIE}={self.wx_cookie}; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Lax")
+            self.wx_cookie = None
         if token is not None:
             self.send_header("Set-Cookie", f"{COOKIE}={token}; Path=/; Max-Age={LIFETIME if token else 0}; "
                               "HttpOnly; Secure; SameSite=Lax")
@@ -1215,12 +1418,14 @@ class Handler(BaseHTTPRequestHandler):
         return payload
 
     def dispatch(self):
+        alert = None
         action = self.path.partition("?")[0].removeprefix(PREFIX)
         if not self.path.startswith(PREFIX) or action not in WORKSPACE_ACTIONS.union({
+                "admin-verify", "providers", "sms-code", "sms-login", "sms-bind", "wechat-start", "wechat-login",
                 "me", "health", "register", "login", "password", "logout", "code", "verify", "reset",
                 "recommend", "deploy", "deployments", "partner", "partner-click"}):
             raise Failure(404, "接口不存在")
-        if (self.command == "GET") != (action in WORKSPACE_READS or action in ("me", "health", "deployments")):
+        if (self.command == "GET") != (action in WORKSPACE_READS or action in ("me", "health", "deployments", "providers")):
             raise Failure(405, "请求方式错误")
         data = {}
         authorization = self.headers.get("Authorization")
@@ -1228,7 +1433,7 @@ class Handler(BaseHTTPRequestHandler):
         ip = self.headers.get("X-Real-IP", self.client_address[0])[:64]
         if self.command == "POST":
             data = self.read_json(action != "recommend" and not (action == "deploy" and authorization is not None))
-            limit = 600 if action == "admin" else 10 if action in ("register", "code", "reset") else 40
+            limit = 600 if action == "admin" else 10 if action in ("register", "code", "reset", "sms-code") else 40
             throttle((action + "-ip", ip), limit)
         with closing(sqlite3.connect(DATABASE, timeout=5)) as db, db:
             db.row_factory = sqlite3.Row
@@ -1238,23 +1443,43 @@ class Handler(BaseHTTPRequestHandler):
             extra = {}
             token = None
             sid = session_digest(self.headers)
+            if action == "providers":
+                current, _ = authenticate(db, "me", {}, sid)
+                bound = {r[0] for r in db.execute("SELECT provider FROM login_identities WHERE user_id=?",
+                                                 (current["id"],))} if current else set()
+                return {"sms": sms_provider.ready(), "wechat": wechat_ready(),
+                        "bound": {k: k in bound for k in ("sms", "wechat")}}, None
+            if action == "sms-code":
+                issue_sms(db, data, sid)
+                return {"ok": True}, None
+            if action == "wechat-start":
+                result, self.wx_cookie = start_wechat(db, data, sid)
+                return result, None
+            if action == "wechat-login":
+                check_state(data, self.headers, sid)
             if action in ("recommend", "deploy", "deployments"):
                 return agent_action(db, action, data, authorization, sid), None
-            if action in ("partner", "partner-click"):
+            if action == "admin-verify":
+                user = verify_admin(db, sid, data)
+            elif action in ("partner", "partner-click"):
                 user, extra = partner_action(db, action, data, sid)
             elif action in WORKSPACE_ACTIONS:
                 user, extra = workspace(db, action, data, sid, ip)
             else:
                 user, token = authenticate(db, action, data, sid)
-                if action in ("register", "login"):
+                if action in ("register", "login", "sms-login", "sms-bind", "wechat-login"):
                     db.execute("""INSERT INTO login_events(user_id,action,ip,agent,created_at)
                                   VALUES(?,?,?,?,?)""", (user["id"], action, ip, self.headers.get("User-Agent", "")[:256],
                                                          datetime.now(timezone.utc).isoformat(timespec="seconds")))
             email_verified = verified(db, user)
             admin = is_admin(db, user)
+            if action in ("register", "login", "sms-login", "wechat-login", "sms-bind"):
+                alert = login_alerts.success(db, user, admin)
+        if alert:
+            login_alerts.enqueue(alert)
         return {**extra, "user": None if not user else {
             "id": user["id"], "username": user["username"], "channel": user["channel"],
-            "createdAt": user["created_at"], "emailVerified": email_verified, "isAdmin": admin}}, token
+            "loginMethod": login_method(user), "createdAt": user["created_at"], "emailVerified": email_verified, "isAdmin": admin, **({"adminVerified": elevated(sid) and not token} if admin else {})}}, token
 
     def handle_mcp(self):
         if self.headers.get("Origin") not in (None, ORIGIN):
