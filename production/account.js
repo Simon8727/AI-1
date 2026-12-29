@@ -87,62 +87,65 @@
     </div>`;
   }
 
-  function authForm(mode, next, method='email', providers={}, binding=false) {
+  function authForm(mode, next, method, providers={}, binding=false) {
     const signup = mode === 'register', reset = mode === 'reset', change = mode === 'password';
-    const verify = signup || reset, login = mode === 'login';
-    const idPrefix = change ? 'ua-pw-' : 'ua-';
-    const title = signup ? '创建账号' : reset ? '找回密码' : change ? '修改密码' : '欢迎回来';
+    const setup = mode === 'set-password', login = mode === 'login', byCode = login && method === 'code';
+    const idPrefix = change || setup ? 'ua-pw-' : 'ua-';
+    const title = signup ? '创建账号' : reset ? '找回密码' : change ? '修改密码' : setup ? '设置登录密码' : '欢迎回来';
     const params = new URLSearchParams(location.hash.split('?')[1]);
     const referral = params.get('ref') || '';
     const code = /^ZJ[A-F0-9]{12}$/i.test(referral) ? referral.toUpperCase() : '';
     const query = '?next=' + encodeURIComponent(next || '/gpu') + (code ? '&ref='+code : '');
-    const methods=[['sms','手机验证码'],['wechat','微信扫码'],['email','邮箱登录']]
-      .filter(([id])=>id==='email'||providers[id]);
-    const tabs = login && methods.length>1
-      ? `<nav class="ua-tabs ua-methods" aria-label="登录方式">${methods.map(([key,label])=>`<button type="button" data-method="${key}" aria-pressed="${key===method}">${label}</button>`).join('')}</nav>`
-      : reset ? `<a class="ua-back-inline" href="#/login${query}">${icon('arrowLeft')}返回登录</a>` : '';
-    if (login && method !== 'email') {
+    const methods = login
+      ? [['password','密码登录'],['code','验证码登录'],...(providers.wechat ? [['wechat','微信扫码']] : [])]
+      : (signup || reset) && providers.sms ? [['sms',signup?'手机注册':'手机找回'],['email',signup?'邮箱注册':'邮箱找回']] : [];
+    const tabs = methods.length
+      ? `<nav class="ua-tabs ua-methods" aria-label="${signup?'注册':reset?'找回密码':'登录'}方式">${methods.map(([key,label])=>`<button type="button" data-method="${key}" aria-pressed="${key===method}">${label}</button>`).join('')}</nav>`
+      : '';
+    const phoneFields = `<div class="ua-field"><label for="ua-phone">手机号</label>
+      <div class="ua-input-wrap">${icon('phone')}<span class="ua-country">+86</span><input id="ua-phone" name="phone" type="tel" inputmode="numeric" pattern="1[3-9][0-9]{9}" maxlength="11" autocomplete="tel-national" placeholder="请输入 11 位手机号" required></div>
+      </div>${codeFields('ua-sms-code','短信验证码')}`;
+    if (binding || method === 'wechat') {
       const sms = method==='sms';
       const enabled = providers[method]===true;
       return `<form class="ua-form" method="post">${binding?'<a class="ua-back-inline" href="#/console/security">返回账号安全</a>':tabs}
         <h2>${binding?'绑定'+(sms?'手机号':'微信'):title}</h2>
-        <p>${binding?'绑定后可使用此方式登录当前账号。请仅绑定本人持有的账号。':(sms?'首次验证手机号将创建新账号。':'请在微信官方页面扫码，并在手机上确认登录。')+'已有邮箱账号请先用邮箱登录，在账号安全中绑定。'}</p>
+        <p>${binding?'绑定后可使用此方式登录当前账号。请仅绑定本人持有的账号。':'请在微信官方页面扫码并在手机上确认。已有账号请先登录，在账号安全中绑定微信。'}</p>
         ${!enabled ? `<div class="ua-provider-note">${icon('shield')}<div><strong>${sms?'短信验证码':'微信扫码'}暂未开放</strong><br>请先使用邮箱登录或注册。</div></div>`
-        : sms ? `<div class="ua-field"><label for="ua-phone">手机号</label>
-          <div class="ua-input-wrap">${icon('phone')}<span class="ua-country">+86</span><input id="ua-phone" name="phone" type="tel" inputmode="numeric" pattern="1[3-9][0-9]{9}" maxlength="11" autocomplete="tel-national" placeholder="请输入 11 位手机号" required></div>
-          </div>${codeFields('ua-sms-code','短信验证码')}`
+        : sms ? phoneFields
         : `<div class="ua-provider-note ua-wechat">${icon('shieldCheck')}<div><strong>微信安全授权</strong><br>授权后自动返回智算云创。</div></div>`}
         ${alertBox}
-        ${enabled?`<button class="ua-btn ua-primary" type="submit">${binding?(sms?'确认绑定手机号':'前往微信扫码绑定'):(sms?'验证并登录':'前往微信扫码登录')}</button>`:binding?'':'<button class="ua-btn ua-primary" data-method="email" type="button">使用邮箱登录</button>'}
-        ${binding?'':`<div class="ua-switch">还没有邮箱账号？<a href="#/register${query}">邮箱注册</a></div>`}
+        ${enabled?`<button class="ua-btn ua-primary" type="submit">${binding?(sms?'确认绑定手机号':'前往微信扫码绑定'):'前往微信扫码登录'}</button>`:''}
+        ${binding?'':`<div class="ua-switch">还没有账号？<a href="#/register${query}">立即注册</a></div>`}
       </form>`;
     }
-    const desc = change
-      ? '保存后，其他设备需要重新登录。'
-      : reset
-        ? '仅支持已验证的邮箱。老用户请先登录，在「账号安全」中验证邮箱。'
-        : signup
-          ? '验证邮箱，注册智算云创账号'
-          : '登录你的智算云创账号';
-    const identity = change
+    const desc = change ? '保存后，其他设备需要重新登录。'
+      : setup ? '短信登录后 5 分钟内可设置密码。你的账号和邀请记录保持不变。'
+      : reset ? '验证已绑定的' + (method==='sms'?'手机号':'邮箱') + '后设置新密码。'
+      : signup ? '验证' + (method==='sms'?'手机号':'邮箱') + '并设置密码，注册智算云创账号。'
+      : byCode ? '仅限已注册账号。未设置密码的手机用户可在验证后设置。'
+      : '登录你的智算云创账号';
+    const accountLabel = byCode && !providers.sms ? '邮箱地址' : '手机号或邮箱';
+    const identity = setup ? '' : change
       ? passwordField(idPrefix + 'old', '当前密码', '请输入当前密码', 'oldPassword', 'current-password')
-      : verify
-        ? `<div class="ua-field">
+      : signup || reset
+        ? method === 'sms' ? phoneFields
+        : `<div class="ua-field">
             <label for="${idPrefix}email">邮箱地址</label>
             <div class="ua-input-wrap">${icon('mail')}<input id="${idPrefix}email" type="email" name="email" placeholder="${reset?'请输入注册邮箱':'请输入常用邮箱'}" maxlength="254" autocomplete="username" autocapitalize="none" required></div>
           </div>
           ${codeFields(idPrefix + 'code')}`
         : `<div class="ua-field">
-            <label for="${idPrefix}username">邮箱或用户名</label>
-            <div class="ua-input-wrap">${icon('user')}<input id="${idPrefix}username" name="username" placeholder="请输入邮箱或原用户名" maxlength="254" autocomplete="username" autocapitalize="none" required></div>
-          </div>`;
+            <label for="${idPrefix}username">${accountLabel}</label>
+            <div class="ua-input-wrap">${icon('user')}<input id="${idPrefix}username" name="username" placeholder="请输入${byCode?accountLabel:'手机号、邮箱或原用户名'}" maxlength="254" autocomplete="username" autocapitalize="none" required></div>
+          </div>${byCode?codeFields('ua-login-code','验证码'):''}`;
     const forgot = login ? `<a class="ua-forgot" href="#/reset${query}">忘记密码？</a>` : '';
     return `<form class="ua-form" method="post">
       ${tabs}
       <h2>${title}</h2>
       <p>${desc}</p>
       ${identity}
-      ${passwordField(idPrefix + 'pwd', change||reset?'新密码':'密码', login?'请输入密码':'请输入 10–128 位密码', 'password', login?'current-password':'new-password', login ? {} : { minlength: 10 }, forgot)}
+      ${byCode?'':passwordField(idPrefix + 'pwd', change||reset?'新密码':signup||setup?'设置密码':'密码', login?'请输入密码':'请输入 10–128 位密码', 'password', login?'current-password':'new-password', login ? {} : { minlength: 10 }, forgot)}
       ${login?'':passwordField(idPrefix + 'repeat', '确认密码', '请再次输入密码', 'repeat', 'new-password')}
       ${signup?`<details class="ua-invite" ${code?'open':''}>
         <summary>邀请码（选填）</summary>
@@ -150,16 +153,24 @@
         <small>填写后会绑定邀请人，对方只能看到邀请人数。清空可取消绑定。</small>
       </details>`:''}
       ${alertBox}
-      <button class="ua-btn ua-primary" type="submit">${change?'保存新密码':reset?'重置密码':signup?'注册并登录':'登录'}</button>
-      ${change?'':`<div class="ua-switch">${reset?'记起密码了？':signup?'已有账号？':'还没有账号？'}<a href="#/${login?'register':'login'}${query}">${reset?'返回登录':signup?'直接登录':'立即注册'}</a></div>`}
+      <button class="ua-btn ua-primary" type="submit">${setup?'保存密码':change?'保存新密码':reset?'重置密码':signup?'注册并登录':byCode?'验证并登录':'登录'}</button>
+      ${setup&&next?`<div class="ua-switch"><a href="#${esc(next)}">暂不设置，继续访问</a></div>`:''}
+      ${change||setup?'':`<div class="ua-switch">${reset?'记起密码了？':signup?'已有账号？':'还没有账号？'}<a href="#/${login?'register':'login'}${query}">${reset?'返回登录':signup?'直接登录':'立即注册'}</a></div>`}
     </form>`;
+  }
+
+  function loginAddress(value) {
+    const address = value.trim();
+    if (/^1[3-9]\d{9}$/.test(address)) return {phone:address};
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return {email:address};
+    throw Error('请输入有效的手机号或邮箱地址。');
   }
 
   function bindCode(form, purpose, accountEmail) {
     const button = form.querySelector('.ua-code button');
     const status = form.querySelector('.ua-code-status');
-    const {email, phone, code} = form.elements;
-    const field = phone || email;
+    const {email, phone, username, code} = form.elements;
+    const field = phone || email || username;
     if (field) field.oninput = () => { code.value = ''; status.textContent = ''; };
     button.onclick = async () => {
       if (field && !field.reportValidity()) return;
@@ -171,13 +182,15 @@
       form.querySelector('.ua-notice').textContent = '';
       status.textContent = '';
       try {
-        const result = phone
-          ? await request('sms-code', {phone:phone.value,bind:purpose==='sms-bind'}, true)
-          : await request('code', admin ? {purpose, password:form.elements.password.value} : {email:accountEmail || email.value, purpose}, true);
-        if (phone && !result.ok) throw Error('短信发送失败，请稍后重试。');
-        status.textContent = phone ? '短信已发送，请查收验证码。' : purpose === 'reset'
-          ? '若该邮箱已注册并验证，将收到验证码，5 分钟内有效。'
-          : '请查收邮箱验证码，5 分钟内有效。';
+        const address = username ? loginAddress(username.value)
+          : phone ? {phone:phone.value} : {email:accountEmail || email?.value};
+        const result = await request(address.phone?'sms-code':'code',
+          admin ? {purpose,password:form.elements.password.value}
+            : purpose==='sms-bind' ? {...address,bind:true} : {...address,purpose}, true);
+        if (address.phone && !result.ok) throw Error('短信发送失败，请稍后重试。');
+        status.textContent = purpose === 'reset' || purpose === 'login'
+          ? '已绑定的手机号或邮箱会收到验证码。未注册请先注册。'
+          : address.phone ? '短信已发送，请查收验证码。' : '请查收邮箱验证码，5 分钟内有效。';
         code.value = '';
         code.focus();
         const until = Date.now() + 60000;
@@ -199,19 +212,26 @@
 
   let resetComplete = false;
   const wxKey='zjyc.wechat.redirect';
-  function showLogin(card,next,providers,method,binding=false) {
-    card.innerHTML=authForm('login',next,method,providers,binding);
+  function showAuth(card,mode,next,providers,method,binding=false) {
+    card.innerHTML=authForm(mode,next,method,providers,binding);
     const form=card.querySelector('form');
     form.querySelectorAll('[data-method]').forEach(button=>{
       button.onclick=()=>{
         if (button.dataset.method===method || form.inert) return;
-        showLogin(card,next,providers,button.dataset.method);
+        const {username,inviteCode} = form.elements;
+        showAuth(card,mode,next,providers,button.dataset.method);
+        const inputs = card.querySelector('form').elements;
+        if (username && inputs.username) inputs.username.value=username.value;
+        if (inviteCode && inputs.inviteCode) {
+          inputs.inviteCode.value=inviteCode.value;
+          inputs.inviteCode.closest('details').open=inviteCode.closest('details').open;
+        }
         card.querySelector('[data-method][aria-pressed="true"]')?.focus();
       };
     });
-    if (method==='email') return bindAuth(card,'login',next);
+    if (!binding && method!=='wechat') return bindAuth(card,mode,next);
     if (!providers[method]) { form.onsubmit=e=>e.preventDefault(); return; }
-    if (method==='sms') return bindAuth(card,binding?'sms-bind':'sms-login',next);
+    if (method==='sms') return bindAuth(card,'sms-bind',next);
     form.onsubmit=async e=>{
       e.preventDefault();
       if (form.inert) return;
@@ -265,16 +285,40 @@
           if (form.isConnected) location.reload();
           return;
         }
-        await request(mode, mode === 'password'
-          ? {oldPassword:values.oldPassword, newPassword:values.password}
-          : values);
+        const address = mode==='login' && 'code' in values ? loginAddress(values.username) : null;
+        const action = address ? (address.phone?'sms-login':'email-login') : mode;
+        const user = await request(action, address ? {...address,code:values.code}
+          : mode === 'password' ? {oldPassword:values.oldPassword,newPassword:values.password} : values);
         form.reset();
+        if (!form.isConnected) return;
         if (mode === 'password') report(form,'密码已更新，其他设备已退出登录。','success');
+        else if (action==='sms-login' && user?.needsPassword) {
+          location.replace('#/login?setup=1&next='+encodeURIComponent(next));
+        } else if (mode==='set-password') {
+          if (next) location.replace('#'+next);
+          else location.reload();
+        }
         else if (mode === 'reset') {
           resetComplete = true;
-          location.replace('#/login?next=' + encodeURIComponent(next));
+          location.replace('#/login' + location.hash.slice('#/reset'.length));
         } else location.hash = next;
-      } catch (err) { report(form,err.message); }
+      } catch (err) {
+        report(form,err.message);
+        if (mode==='set-password' && err.status===403) {
+          form.reset();
+          const retry = document.createElement('button');
+          retry.type='button';
+          retry.className='ua-btn';
+          retry.textContent='退出并重新短信登录';
+          retry.onclick=async()=>{
+            try {
+              await request('logout',{});
+              location.replace('#/login?method=code&next='+encodeURIComponent(next||'/console/security'));
+            } catch(error) { report(form,error.message); }
+          };
+          form.querySelector('.ua-notice').append(retry);
+        }
+      }
       finally { button.disabled = false;form.inert=false; }
     };
   }
@@ -1334,8 +1378,10 @@
     const nickname=profile.nickname||user.username.split('@')[0];
     const verified=user.emailVerified && user.username.includes('@');
     const mask=email=>email.replace(/^(.).*@/,'$1***@');
-    const passwordless=['sms','wechat'].includes(user.loginMethod);
-    const status=verified?'邮箱已验证':user.username.includes('@')?'邮箱待验证':passwordless?(user.loginMethod==='sms'?'手机验证码登录':'微信扫码登录'):'用户名登录';
+    const external=['sms','wechat'].includes(user.loginMethod);
+    const passwordMode=user.needsPassword?'set-password':'password';
+    const passwordLabel=user.needsPassword?'设置登录密码':'修改登录密码';
+    const status=verified?'邮箱已验证':user.username.includes('@')?'邮箱待验证':external?(user.loginMethod==='sms'?'手机登录':'微信扫码登录'):'用户名登录';
     const row=(mark,title,subtitle,control)=>`<div class="pc-row">${icon(mark)}<div><strong>${title}</strong><small>${subtitle}</small></div>${control}</div>`;
     const result='<div class="pc-result" role="status"></div>';
     page.classList.add('pc');
@@ -1427,16 +1473,11 @@
     const verify=user.username.includes('@')&&!verified;
     panel.innerHTML=`<div class="pc-caption">正式账号 · ${esc(mask(user.username))}</div>
       <div class="pc-providers">正在读取登录方式…</div>
-      ${passwordless?'':row('mail','登录邮箱',status,verify?'<button class="ua-btn" data-verify>验证邮箱</button>':'<span class="pc-ok">'+(verified?'已绑定':'未绑定')+'</span>')}
+      ${external?'':row('mail','登录邮箱',status,verify?'<button class="ua-btn" data-verify>验证邮箱</button>':'<span class="pc-ok">'+(verified?'已绑定':'未绑定')+'</span>')}
       ${verify?`<form class="ua-form ua-verify" hidden method="post"><p>验证码将发至登录邮箱。验证后可用它找回密码。</p>
         ${codeFields()}${alertBox}<button class="ua-btn ua-primary" type="submit">确认验证</button></form>`:''}
-      ${passwordless?'':row('lock','登录密码','修改后其他设备将退出登录。','<button class="ua-btn" data-real>修改登录密码</button>')}
-      <div class="ua-password" hidden></div>
-      <div class="pc-caption">模拟体验 · 不影响正式登录和密码找回</div>
-      ${row('mail','模拟邮箱',settings.email?esc(mask(settings.email)):'尚未绑定，使用页面内的模拟验证码。',
-        `<button class="ua-btn" data-email>${settings.email?'模拟换绑':'模拟绑定'}</button>`)}
-      ${row('shield','模拟修改密码','使用演示密码练习修改流程，不保存密码。','<button class="ua-btn" data-demo>体验改密</button>')}
-      ${result}<dialog class="ix-dialog ds-dialog"></dialog>`;
+      ${user.loginMethod==='wechat'?'':row('lock','登录密码',user.needsPassword?'尚未设置，可继续使用短信验证码登录。':'修改后其他设备将退出登录。',`<button class="ua-btn" data-real>${passwordLabel}</button>`)}
+      <div class="ua-password" hidden></div>`;
     const methods=panel.querySelector('.pc-providers');
     request('providers',undefined,true).then(providers=>{
       methods.innerHTML=[['sms','手机号','phone'],['wechat','微信','shieldCheck']].map(([method,label,mark])=>{
@@ -1446,11 +1487,11 @@
       }).join('');
     }).catch(()=>{methods.textContent='暂时无法读取其他登录方式。';});
     const real=panel.querySelector('.ua-password');
-    if (!passwordless) panel.querySelector('[data-real]').onclick=e=>{
+    if (user.loginMethod!=='wechat') panel.querySelector('[data-real]').onclick=e=>{
       real.hidden=!real.hidden;
-      real.innerHTML=real.hidden?'':authForm('password');
-      e.currentTarget.textContent=real.hidden?'修改登录密码':'收起';
-      if (!real.hidden) bindAuth(real,'password');
+      real.innerHTML=real.hidden?'':authForm(passwordMode);
+      e.currentTarget.textContent=real.hidden?passwordLabel:'收起';
+      if (!real.hidden) bindAuth(real,passwordMode);
     };
     if (verify) {
       const form=panel.querySelector('.ua-verify');
@@ -1466,55 +1507,6 @@
         finally {form.inert=false;}
       };
     }
-    const dialog=panel.querySelector('dialog');
-    function demo(email) {
-      const title=email?'模拟绑定邮箱':'模拟修改密码';
-      dialog.setAttribute('aria-label',title);
-      dialog.innerHTML=`<div class="ix-head"><h2>${title}</h2><button aria-label="关闭">${icon('x')}</button></div>
-        <form class="ix-pane" autocomplete="off">
-        ${email?`<p>仅保存模拟地址，不发送邮件，不可用于登录。</p>
-        <label>模拟邮箱地址<input type="email" name="email" maxlength="254" placeholder="demo@example.com" required></label>
-        <div class="ua-code"><label>模拟验证码<input name="code" required pattern="[0-9]{6}" maxlength="6" inputmode="numeric"></label>
-        <button type="button" class="ua-btn">获取模拟码</button></div><small role="status"></small>`:
-        `<p>当前演示密码为 Demo-123456。请勿输入真实密码，输入内容只在本次弹窗中校验。</p>
-        <label>当前演示密码<input name="current" type="password" autocomplete="off" required></label>
-        <label>新演示密码<input name="next" type="password" autocomplete="off" minlength="10" maxlength="128" required></label>
-        <label>确认演示密码<input name="confirm" type="password" autocomplete="off" required></label>`}
-        ${alertBox}<div class="ix-confirm-actions"><button class="ua-btn ua-primary">${email?'确认模拟绑定':'确认模拟修改'}</button></div></form>`;
-      const form=dialog.querySelector('form'),f=form.elements;
-      dialog.querySelector('button').onclick=()=>dialog.close();
-      dialog.onclose=()=>dialog.replaceChildren();
-      let code='';
-      if (email) {
-        const hint=form.querySelector('small');
-        f.email.oninput=()=>{code='';hint.textContent='';f.code.value='';};
-        form.querySelector('[type=button]').onclick=()=>{
-          if (!f.email.reportValidity()) return;
-          code=String(100000+Math.floor(Math.random()*900000));
-          hint.textContent='本次模拟验证码为 '+code;
-        };
-      }
-      form.onsubmit=e=>{
-        e.preventDefault();
-        if (email) {
-          if (!code||code!==f.code.value) return report(form,'模拟验证码不正确，请重新获取。');
-          save(form,{email:f.email.value},data=>{
-            dialog.close();
-            personalCenter(page,data,path);
-            page.querySelector('.pc-result').textContent='模拟邮箱已绑定，登录邮箱保持不变。';
-          });
-        } else {
-          if (f.current.value!=='Demo-123456') return report(form,'当前演示密码错误。');
-          if (f.next.value===f.current.value) return report(form,'新密码不能与当前密码相同。');
-          if (f.next.value!==f.confirm.value) return report(form,'两次输入的演示密码不一致。');
-          dialog.close();
-          panel.querySelector('.pc-result').textContent='模拟改密成功，正式密码保持不变。';
-        }
-      };
-      dialog.showModal();
-    }
-    panel.querySelector('[data-email]').onclick=()=>demo(true);
-    panel.querySelector('[data-demo]').onclick=()=>demo(false);
   }
 
 
@@ -1777,21 +1769,22 @@
       return;
     }
     if (!user && !auth) { location.replace('#/login?next='+encodeURIComponent(next)); return; }
-    if (auth && user && !binding) { location.replace('#'+next); return; }
+    const setup = path==='/login' && !binding && query.get('setup')==='1' && user?.needsPassword;
+    if (auth && user && !binding && !setup) { location.replace('#'+next); return; }
     if (auth) {
-      const providers=path==='/login'?await request('providers',undefined,true).catch(()=>({})):{};
+      const providers=await request('providers',undefined,true).catch(()=>({}));
       if (!box.isConnected) return;
       box.innerHTML = `<div class="ua-auth">
         <div class="ua-showcase" aria-hidden="true">
           <div class="ua-signature"><img src="assets/star-mark.svg" width="36" height="36" alt="">AICloud</div>
           <div class="ua-caption"><span>智算云创</span><p>AI 算力 · 大模型 · 智能体开发</p></div>
         </div>
-        <div class="ua-card">${path==='/login'?'':authForm(path.slice(1),next)}</div>
+        <div class="ua-card"></div>
       </div>`;
-      if (path==='/login') {
-        const method=binding?query.get('bind'):resetComplete||!providers.sms?'email':'sms';
-        showLogin(box.querySelector('.ua-card'),next,providers,method,binding);
-      } else bindAuth(box,path.slice(1),next);
+      const method = binding ? query.get('bind')
+        : path==='/login' ? (query.get('method')==='code' && !resetComplete?'code':'password')
+        : providers.sms?'sms':'email';
+      showAuth(box.querySelector('.ua-card'),setup?'set-password':path.slice(1),next,providers,method,binding);
       return;
     }
 

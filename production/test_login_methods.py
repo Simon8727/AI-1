@@ -17,10 +17,11 @@ class LoginMethods(test_account.Accounts):
     def test_sms(self):
         self.request("sms-code", {"phone":"invalid"}, status=400)
         self.request("sms-code", self.phone, origin="https://other.example", status=403)
-        self.request("sms-code", self.phone)
-        self.request("sms-code", self.phone, status=429)
-        payload = dict(self.phone, code=self.sms.call_args.args[1])
-        a, cookie = self.request("sms-login", payload)
+        signup = dict(self.phone, purpose="register")
+        self.request("sms-code", signup)
+        self.request("sms-code", signup, status=429)
+        payload = dict(self.phone, code=self.sms.call_args.args[1], password="sample-test-1")
+        a, cookie = self.request("register", payload)
         self.assertEqual(a["user"]["loginMethod"], "sms")
         self.assertNotIn(self.phone["phone"], str(a))
         self.assertEqual(self.request("me", cookie=cookie)[0], a)
@@ -32,16 +33,17 @@ class LoginMethods(test_account.Accounts):
 
     def test_sms_delivery_failure(self):
         self.sms.side_effect = RuntimeError("provider private detail")
-        result, _ = self.request("sms-code", self.phone, status=503)
+        signup = dict(self.phone, purpose="register")
+        result, _ = self.request("sms-code", signup, status=503)
         self.assertNotIn("private detail", str(result))
-        self.assertNotIn((self.phone["phone"], "sms"), account.codes)
+        self.assertNotIn((self.phone["phone"], "sms-register"), account.codes)
         self.sms.side_effect = None
-        self.request("sms-code", self.phone)
+        self.request("sms-code", signup)
         code = self.sms.call_args.args[1]
         wrong = "000001" if code == "000000" else "000000"
         for _ in range(5):
-            self.request("sms-login", dict(self.phone, code=wrong), status=400)
-        self.request("sms-login", dict(self.phone, code=code), status=400)
+            self.request("register", dict(self.phone, code=wrong, password="sample-test-1"), status=400)
+        self.request("register", dict(self.phone, code=code, password="sample-test-1"), status=400)
 
     def test_sms_bind(self):
         email = "test@example.com"

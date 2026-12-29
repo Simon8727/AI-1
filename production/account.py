@@ -40,7 +40,8 @@ MAIL_SLOTS = threading.BoundedSemaphore(4)
 CODE_LOCK = threading.Lock()
 CODE_KEY = secrets.token_bytes(32)
 codes = {}
-PURPOSES = {"admin-access": "验证管理后台访问权限", "register": "注册账号", "reset": "重置密码", "verify": "验证已有账号邮箱"}
+PURPOSES = {"admin-access": "验证管理后台访问权限", "register": "注册账号", "reset": "重置密码", "verify": "验证已有账号邮箱", "login": "登录账号"}
+LOGIN_EVENTS = ("register", "login", "sms-login", "email-login", "wechat-login", "sms-bind")
 WORKSPACE_ACTIONS = {"workspace", "profile", "create", "power", "restart", "release", "import",
                      "save-image", "delete-image", "expand", "billing", "recharge",
                      "dashboard", "messages", "read-message", "badge", "settings", "save-settings",
@@ -92,6 +93,9 @@ def initialize():
                 provider TEXT NOT NULL, subject TEXT NOT NULL,
                 user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 PRIMARY KEY(provider, subject), UNIQUE(user_id, provider)
+            );
+            CREATE TABLE IF NOT EXISTS phone_passwords (
+                user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
             );
             CREATE TABLE IF NOT EXISTS partner_members (
                 user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -312,6 +316,7 @@ def queue_mail(key, entry, code):
 
 # Elevation is bound to one live session, expires on restart and cannot outlive logout.
 admin_access = {}
+password_setup = {}
 
 
 def elevated(sid, context, user):
@@ -359,7 +364,7 @@ def issue_code(db, data, sid, context):
             login_alerts.failed(db, current)
             raise Failure(401, "管理员密码错误")
     else:
-        address = login_name(data, purpose)
+        address = login_name(data, "email-login" if purpose == "login" else purpose)
     if not all(os.getenv(k) for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM")):
         raise Failure(503, "邮件服务尚未配置")
     user = db.execute("SELECT * FROM users WHERE username=?", (address,)).fetchone()
@@ -370,6 +375,16 @@ def issue_code(db, data, sid, context):
     key = (address, purpose)
     throttle(("email", address), 6)
     throttle(("all-mail",), 100)
+    credential = (sid, context) if purpose == "admin-access" else (user["verifier"] if user else None)
+    entry, code = challenge(key, credential)
+    if purpose in ("reset", "login") and not verified(db, user):
+        return
+    if purpose == "register" and user:
+        raise Failure(409, "该邮箱已注册，请直接登录或找回密码")
+    queue_mail(key, entry, code)
+
+
+def challenge(key, credential):
     code = f"{secrets.randbelow(1000000):06d}"
     # A single service process owns the short-lived challenges. Restart invalidates them.
     with CODE_LOCK:
@@ -379,15 +394,10 @@ def issue_code(db, data, sid, context):
                 del codes[old]
         if key in codes and codes[key]["until"] > now + 240:
             raise Failure(429, "请在 60 秒后重新获取验证码")
-        entry = {"until": now + 300, "tries": 5, "credential": (sid, context) if purpose == "admin-access" else (user["verifier"] if user else None),
+        entry = {"until": now + 300, "tries": 5, "credential": credential,
                  "mac": hmac.digest(CODE_KEY, code.encode(), "sha256")}
         codes[key] = entry
-    # The HTTP result and cooldown do not reveal whether an address can reset a password.
-    if purpose == "reset" and not verified(db, user):
-        return
-    if purpose == "register" and user:
-        raise Failure(409, "该邮箱已注册，请直接登录或找回密码")
-    queue_mail(key, entry, code)
+    return entry, code
 
 
 def consume_code(address, purpose, code, credential=None):
@@ -461,27 +471,35 @@ def mobile(data):
     return value
 
 
+def phone_user(db, phone):
+    return db.execute("""SELECT users.* FROM users JOIN login_identities ON users.id=user_id
+                         WHERE provider='sms' AND subject=?""", (phone,)).fetchone()
+
+
+def needs_password(db, user):
+    # Legacy SMS-only accounts have random placeholder verifiers. Never infer this from a hash.
+    return bool(user and login_method(user) == "sms" and not db.execute(
+        "SELECT 1 FROM phone_passwords WHERE user_id=?", (user["id"],)).fetchone())
+
+
 def issue_sms(db, data, sid):
     if not sms_provider.ready():
         raise Failure(503, "短信登录尚未开通")
     phone = mobile(data)
-    binding = data.get("bind") is True
-    if binding:
+    purpose = "bind" if data.get("bind") is True else data.get("purpose", "login")
+    if purpose == "bind":
         binding_user(db, sid)
+    elif purpose not in ("login", "reset", "register"):
+        raise Failure(400, "请选择验证码用途")
     throttle(("sms", phone), 5)
     throttle(("sms-total",), 80)
-    key = (phone, "sms")
-    code = f"{secrets.randbelow(1000000):06d}"
-    with CODE_LOCK:
-        now = time.monotonic()
-        for old in list(codes):
-            if codes[old]["until"] <= now:
-                del codes[old]
-        if key in codes and codes[key]["until"] > now + 240:
-            raise Failure(429, "请在 60 秒后重新获取验证码")
-        entry = {"until": now + 300, "tries": 5, "credential": sid if binding else None,
-                 "mac": hmac.digest(CODE_KEY, code.encode(), "sha256")}
-        codes[key] = entry
+    user = phone_user(db, phone)
+    key = (phone, "sms-" + purpose)
+    entry, code = challenge(key, sid if purpose == "bind" else (user["verifier"] if user else None))
+    if purpose in ("login", "reset") and not user:
+        return
+    if purpose == "register" and user:
+        raise Failure(409, "该手机号已注册，请直接登录或找回密码")
     try:
         sms_provider.send(phone, code)
     except Exception:
@@ -564,11 +582,13 @@ def external_login(db, action, data, sid):
         binding = action == "sms-bind"
         if binding:
             binding_user(db, sid)
-        consume_code(subject, "sms", data.get("code"), sid if binding else None)
-        label = subject[:3] + "****" + subject[-4:]
     db.execute("BEGIN IMMEDIATE")
     existing = db.execute("""SELECT users.* FROM users JOIN login_identities ON users.id=user_id
                              WHERE provider=? AND subject=?""", (provider, subject)).fetchone()
+    if provider == "sms":
+        if not binding and not existing:
+            raise Failure(400, "验证码错误或已失效，未注册请先注册")
+        consume_code(subject, action, data.get("code"), sid if binding else existing["verifier"])
     if binding:
         user = binding_user(db, sid)
         if existing or db.execute("SELECT 1 FROM login_identities WHERE user_id=? AND provider=?",
@@ -623,11 +643,19 @@ def authenticate(db, action, data, sid, context=None):
         db.execute("DELETE FROM sessions WHERE digest=?", (sid,))
         with CODE_LOCK:
             admin_access.pop(sid, None)
+            password_setup.pop(sid, None)
         return None, ""
 
     if action in ("sms-login", "sms-bind", "wechat-login"):
         user = external_login(db, action, data, sid)
-    elif action in ("me", "password", "verify"):
+    elif action == "email-login":
+        address = login_name(data, action)
+        db.execute("BEGIN IMMEDIATE")
+        user = db.execute("SELECT * FROM users WHERE username=?", (address,)).fetchone()
+        if not verified(db, user):
+            raise Failure(400, "验证码错误或已失效，未注册请先注册")
+        consume_code(address, "login", data.get("code"), user["verifier"])
+    elif action in ("me", "password", "set-password", "verify"):
         if action == "verify":
             db.execute("BEGIN IMMEDIATE")
         user = db.execute("""SELECT users.* FROM users JOIN sessions ON users.id=sessions.user_id
@@ -641,12 +669,19 @@ def authenticate(db, action, data, sid, context=None):
             consume_code(user["username"].lower(), action, data.get("code"), user["verifier"])
             remember_email(db, user, sid)
             return user, None
-        old = password_field(data, "oldPassword")
-        new = password_field(data, "newPassword")
-        if not hmac.compare_digest(derive(old, user["salt"]), user["verifier"]):
-            raise Failure(403, "当前密码不正确")
-        if old == new:
-            raise Failure(400, "新密码不能与当前密码相同")
+        if action == "set-password":
+            with CODE_LOCK:
+                recent = password_setup.get(sid, 0) > time.monotonic()
+            if not recent or not needs_password(db, user):
+                raise Failure(403, "请重新使用短信验证码登录后设置密码")
+            new = password_field(data, "password")
+        else:
+            old = password_field(data, "oldPassword")
+            new = password_field(data, "newPassword")
+            if not hmac.compare_digest(derive(old, user["salt"]), user["verifier"]):
+                raise Failure(403, "当前密码不正确")
+            if old == new:
+                raise Failure(400, "新密码不能与当前密码相同")
         salt = secrets.token_bytes(16)
         verifier = derive(new, salt)
         # Recheck both session and credential after the expensive password hash.
@@ -655,20 +690,32 @@ def authenticate(db, action, data, sid, context=None):
                              (salt, verifier, user["id"], user["verifier"], sid, user["id"], time.time()))
         if not changed.rowcount:
             raise Failure(401, "登录已失效，请重新登录")
+        if action == "set-password":
+            db.execute("INSERT INTO phone_passwords VALUES (?)", (user["id"],))
+            with CODE_LOCK:
+                password_setup.pop(sid, None)
         db.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
     else:
-        name = login_name(data, action)
+        if "phone" in data and ("email" in data or "username" in data):
+            raise Failure(400, "请只选择一种登录方式")
+        phone = mobile(data) if "phone" in data else None
+        name = phone or login_name(data, action)
+        if action == "login" and re.fullmatch(r"1[3-9][0-9]{9}", name):
+            phone = name
         password = password_field(data, "password")
         if action == "reset":
-            user = db.execute("SELECT * FROM users WHERE username=?", (name,)).fetchone()
-            if not verified(db, user):
+            user = phone_user(db, phone) if phone else db.execute(
+                "SELECT * FROM users WHERE username=?", (name,)).fetchone()
+            if not user or (not phone and not verified(db, user)):
                 raise Failure(400, "验证码错误或已失效，请重新获取")
-            consume_code(name, action, data.get("code"), user["verifier"])
+            consume_code(name, "sms-reset" if phone else action, data.get("code"), user["verifier"])
             salt = secrets.token_bytes(16)
             changed = db.execute("UPDATE users SET salt=?,verifier=? WHERE id=? AND verifier=?",
                                  (salt, derive(password, salt), user["id"], user["verifier"]))
             if not changed.rowcount:
                 raise Failure(400, "密码已变更，请重新获取验证码")
+            if needs_password(db, user):
+                db.execute("INSERT INTO phone_passwords VALUES (?)", (user["id"],))
             db.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
             return None, None
         if action == "register":
@@ -683,20 +730,31 @@ def authenticate(db, action, data, sid, context=None):
                 if not owner:
                     raise Failure(400, "邀请码无效，请核对或清空后注册")
                 inviter = owner[0]
-            consume_code(name, action, data.get("code"))
+            consume_code(name, "sms-register" if phone else action, data.get("code"))
             salt = secrets.token_bytes(16)
+            uid = secrets.token_hex(16)
+            if phone:
+                name = phone[:3] + "****" + phone[-4:] + "·" + uid[:10]
             created = datetime.now(timezone.utc).isoformat(timespec="seconds")
             added = db.execute("""INSERT INTO users(id,username,salt,verifier,channel,created_at)
                                   VALUES (?,?,?,?,'zjyccloud',?) ON CONFLICT(username) DO NOTHING""",
-                               (secrets.token_hex(16), name, salt, derive(password, salt), created))
+                               (uid, name, salt, derive(password, salt), created))
             if not added.rowcount:
                 raise Failure(409, "该邮箱已注册，请直接登录")
             user = db.execute("SELECT * FROM users WHERE username=?", (name,)).fetchone()
-            remember_email(db, user)
+            if phone:
+                if phone_user(db, phone):
+                    raise Failure(409, "该手机号已绑定，请直接登录")
+                db.execute("INSERT INTO login_identities VALUES ('sms',?,?)", (phone, uid))
+                db.execute("INSERT INTO phone_passwords VALUES (?)", (uid,))
+            else:
+                remember_email(db, user)
             ensure_partner(db, user["id"], inviter)
         elif action == "login":
             throttle(("login", name.lower()), 15)
-            user = db.execute("SELECT * FROM users WHERE username=?", (name,)).fetchone()
+            user = phone_user(db, phone) if phone else None
+            if not user:
+                user = db.execute("SELECT * FROM users WHERE username=?", (name,)).fetchone()
             test = derive(password, user["salt"] if user else bytes(16))
             if not user or not hmac.compare_digest(test, user["verifier"]):
                 login_alerts.failed(db, user)
@@ -718,6 +776,13 @@ def authenticate(db, action, data, sid, context=None):
                (SELECT digest FROM sessions WHERE user_id=? ORDER BY expires DESC,rowid DESC LIMIT -1 OFFSET 9)""",
                (user["id"],))
     db.execute("INSERT INTO sessions VALUES(?,?,?)", (digest(token), user["id"], now + LIFETIME))
+    if action == "sms-login" and needs_password(db, user):
+        with CODE_LOCK:
+            current = time.monotonic()
+            for key in list(password_setup):
+                if password_setup[key] <= current:
+                    del password_setup[key]
+            password_setup[digest(token)] = current + 300
     return user, token
 
 
@@ -1432,6 +1497,7 @@ class Handler(BaseHTTPRequestHandler):
         action = self.path.partition("?")[0].removeprefix(PREFIX)
         if not self.path.startswith(PREFIX) or action not in WORKSPACE_ACTIONS.union({
                 "admin-verify", "providers", "sms-code", "sms-login", "sms-bind", "wechat-start", "wechat-login",
+                "set-password", "email-login",
                 "me", "health", "register", "login", "password", "logout", "code", "verify", "reset",
                 "recommend", "deploy", "deployments", "partner", "partner-click"}):
             raise Failure(404, "接口不存在")
@@ -1479,18 +1545,20 @@ class Handler(BaseHTTPRequestHandler):
                 user, extra = workspace(db, action, data, sid, ip, context)
             else:
                 user, token = authenticate(db, action, data, sid, context)
-                if action in ("register", "login", "sms-login", "sms-bind", "wechat-login"):
+                if action in LOGIN_EVENTS:
                     db.execute("""INSERT INTO login_events(user_id,action,ip,agent,created_at)
                                   VALUES(?,?,?,?,?)""", (user["id"], action, ip, self.headers.get("User-Agent", "")[:256],
                                                          datetime.now(timezone.utc).isoformat(timespec="seconds")))
             email_verified = verified(db, user)
             admin = is_admin(db, user)
-            if action in ("register", "login", "sms-login", "wechat-login", "sms-bind"):
+            setup = needs_password(db, user)
+            if action in LOGIN_EVENTS:
                 alert = login_alerts.success(db, user, admin)
         if alert:
             login_alerts.enqueue(alert)
         return {**extra, "user": None if not user else {
             "id": user["id"], "username": user["username"], "channel": user["channel"],
+            "needsPassword": setup,
             "loginMethod": login_method(user), "createdAt": user["created_at"], "emailVerified": email_verified, "isAdmin": admin, **({"adminVerified": not token and elevated(sid, context, user)} if admin else {})}}, token
 
     def handle_mcp(self):

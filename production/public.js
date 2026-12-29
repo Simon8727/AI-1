@@ -208,7 +208,9 @@ function render(){
    AccountUI.session().then(user=>{
      if(!user || !tools.isConnected)return;
      if(panel)bindPartner(panel,user);
-     tools.innerHTML=(user.isAdmin?'<a href="#/admin">管理后台</a>':'')+'<button type="button" class="join">退出登录</button>';
+     tools.innerHTML=(user.isAdmin?'<a href="#/admin">管理后台</a>':'')+
+       '<a href="#/console/security" aria-label="账号安全" title="账号安全">'+A.icon('shield',18)+'<span>账号安全</span></a>'+
+       '<button type="button" class="join">退出登录</button>';
      const exit=tools.querySelector('button');
      exit.onclick=async()=>{
        exit.disabled=true;

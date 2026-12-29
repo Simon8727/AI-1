@@ -92,6 +92,14 @@ html[data-theme=light] body {background:var(--bg);color:var(--ink)}
  #app .account-links {gap:5px}
 }
 #app .account-links button.join {min-height:34px;cursor:pointer;font-size:inherit}
+#app .account-links a[href="#/console/security"] {gap:5px;justify-content:center;min-width:32px}
+@media (max-width:1150px) {
+ #app .account-links a[href="#/console/security"] span {display:none}
+}
+@media (max-width:480px) {
+ #app .account-links:has(a[href="#/admin"]) .join {padding-inline:5px}
+ #app .topbar:has(.account-links a[href="#/admin"]) .brand-name b {display:none}
+}
 .partner {font-variant-numeric:tabular-nums}
 .partner :is(p,small) {color:var(--muted);line-height:1.65;font-size:14px;margin:0;font-weight:400}
 .partner :is(h2,small,button,.partner-go,.partner-code,.partner-url,.partner-row),.partner article>div {display:flex;align-items:center;gap:9px}
