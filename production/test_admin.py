@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import account
-import test_agent
+import test_account
 
 
 ADMIN = "super@example.com"
@@ -16,17 +16,18 @@ PASSWORD = "sample-test-1"
 
 
 class AdminAPI(unittest.TestCase):
-    setUpClass = classmethod(test_agent.AgentAPI.setUpClass.__func__)
-    tearDownClass = classmethod(test_agent.AgentAPI.tearDownClass.__func__)
-    request = test_agent.AgentAPI.request
-    issue = test_agent.AgentAPI.issue
-    owner = test_agent.AgentAPI.owner
-    cli = test_agent.AgentAPI.cli
-    key = test_agent.AgentAPI.key
-    plan = test_agent.AgentAPI.plan
+    setUpClass = classmethod(test_account.Accounts.setUpClass.__func__)
+    tearDownClass = classmethod(test_account.Accounts.tearDownClass.__func__)
+    request = test_account.Accounts.request
+    issue = test_account.Accounts.issue
+
+    def owner(self, email="owner@example.com"):
+        result, cookie = self.request("register", dict(email=email, code=self.issue(email),
+                                                        password="sample-test-1"))
+        return result["user"]["id"], cookie
 
     def setUp(self):
-        test_agent.AgentAPI.setUp(self)
+        test_account.Accounts.setUp(self)
         binding = patch.object(account, "ADMIN_EMAIL_HASH", hashlib.sha256(ADMIN.encode()).hexdigest())
         binding.start()
         self.addCleanup(binding.stop)
@@ -173,9 +174,9 @@ class AdminAPI(unittest.TestCase):
             self.assertEqual(self.request("me", cookie=cookie)[0]["user"]["adminRole"], "operator")
             self.request("admin", dict(view="users", userId=uid), cookie, 403)
             self.elevate(cookie)
-            for view in ("users", "orders", "logins"):
+            for view in ("users", "logins"):
                 self.request("admin", dict(view=view, userId=uid), cookie)
-            for view in ("keys", "overview", "audit", "instances"):
+            for view in ("keys", "orders", "overview", "audit", "instances"):
                 self.request("admin", dict(view=view, userId=uid, adminRole="owner"), cookie, 403)
             detail, _ = self.request("admin", dict(view="detail", userId=uid, target=self.uid), cookie)
             self.assertFalse({"keys", "instances"} & detail.keys())
@@ -206,27 +207,21 @@ class AdminAPI(unittest.TestCase):
 
     def test_kick_ban_and_audit(self):
         self.users()
-        secret = self.key((self.uid, self.member))
         creds = dict(email=MEMBER, password=PASSWORD)
         _, second = self.request("login", creds)
         self.assertTrue(self.act("kick")["ok"])
         for cookie in (self.member, second):
             self.assertIsNone(self.request("me", cookie=cookie)[0]["user"])
-        self.cli("deployments", secret=secret)
         _, third = self.request("login", creds)
-        plan = self.plan()
         self.act("ban")
         self.request("admin-action", dict(userId=self.aid, target=self.uid, action="ban",
                                           reason="duplicate"), self.admin, 409)
         self.assertIsNone(self.request("me", cookie=third)[0]["user"])
         self.request("login", creds, status=403)
-        self.cli("deployments", secret=secret, status=(401, 403))
-        self.cli("deploy", plan, secret, (401, 403))
         self.assertEqual(self.view("overview")["stats"]["banned"], 1)
         self.act("unban")
         self.assertIsNone(self.request("me", cookie=third)[0]["user"])
         self.request("login", creds)
-        self.cli("deployments", secret=secret)
         rows = self.view("audit")["rows"]
         self.assertEqual([r["action"] for r in rows], ["unban", "ban", "kick"])
         for row in rows:
@@ -234,30 +229,27 @@ class AdminAPI(unittest.TestCase):
 
     def test_views_and_personal_login_history(self):
         self.users()
-        secret = self.key((self.uid, self.member), limit=2000)
-        instance = self.cli("deploy", self.plan(), secret)["deployment"]
         self.request("login", dict(email=MEMBER, password=PASSWORD))
         self.request("login-history", status=401)
         history = self.request("login-history", cookie=self.member)[0]["events"]
         self.assertEqual([e["action"] for e in history], ["login", "register"])
         summary = self.view("overview")
-        for name, n in dict(users=2, today=2, active=2, banned=0, instances=1, running=1, keys=1, orders=1).items():
+        for name, n in dict(users=2, today=2, active=2, banned=0).items():
             self.assertEqual(summary["stats"][name], n, name)
         self.assertTrue(summary["trend"])
-        self.assertTrue(summary["stock"])
+        self.assertNotIn("stock", summary)
         users = self.view("users", q="MEMBER@")
         self.assertEqual(users["total"], 1)
         self.assertEqual(users["rows"][0]["id"], self.uid)
         self.assertEqual(self.view("users", q=self.aid)["rows"][0]["email"], ADMIN)
         detail = self.view("detail", target=self.uid)
         self.assertEqual(detail["profile"]["email"], MEMBER)
-        self.assertEqual(detail["instances"][0]["id"], instance["id"])
-        for view in ("logins", "instances", "orders", "keys"):
+        for view in ("logins",):
             result = self.view(view)
             self.assertEqual(result["total"], 3 if view == "logins" else 1, view)
             self.assertEqual(len(detail[view]), 2 if view == "logins" else 1)
             for value in (result, detail, users):
-                for sensitive in (secret, PASSWORD, '"verifier"', '"digest"', '"salt"'):
+                for sensitive in (PASSWORD, '"verifier"', '"digest"', '"salt"'):
                     self.assertNotIn(sensitive, json.dumps(value))
 
 

@@ -20,15 +20,8 @@ def build():
     if source.count(marker) != 1:
         raise ValueError("Missing admin import")
     source = source.replace(marker, admin)
-    assets = {"agent.md": (root / "agent.md").read_bytes(),
-              "aiyc.py": (root.parent / "cli/aiyc_cli/agent.py").read_bytes()}
-    compile(assets["aiyc.py"], "aiyc.py", "exec")
-    marker = b"AGENT_ASSETS = {}"
-    if source.count(marker) != 1:
-        raise ValueError("Missing asset marker in account.py")
-    result = source.replace(marker, b"AGENT_ASSETS = " + repr(assets).encode())
-    compile(result, "account.py", "exec")
-    return result
+    compile(source, "account.py", "exec")
+    return source
 
 
 if __name__ == "__main__":

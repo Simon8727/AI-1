@@ -74,7 +74,7 @@ function partnerMarket(){
    </div>
    <div class="partner-access" aria-live="polite">
     <p>登录后获取个人邀请码和专属分享链接，查看已邀请人数并试算租赁优惠。</p>
-    <div class="partner-guest"><a class="partner-go" href="#/register">注册并获取邀请码</a><a href="#/login">已有账号，去登录</a></div>
+    <div class="partner-guest"><a class="partner-go" href="#/register?next=%2Fgpu">注册并获取邀请码</a><a href="#/login?next=%2Fgpu">已有账号，去登录</a></div>
    </div>
   </section>
   <div class="partner-row partner-list">
@@ -173,21 +173,24 @@ function detail(b){
 }
 const accountPages = {
  '/admin':'运营管理后台',
- '/console/agent':'Agent 算力接入', '/console/keys':'API Key 管理',
- '/login':'登录', '/register':'注册', '/reset':'找回密码', '/console':'用户控制台', '/console/create':'算力市场',
- '/console/instances':'我的实例', '/console/security':'账号安全', '/console/profile':'个人资料', '/console/preferences':'通知设置',
- '/console/images':'镜像中心', '/console/storage':'存储管理', '/console/billing':'费用中心', '/console/messages':'消息中心'
+ '/login':'登录', '/register':'注册', '/reset':'找回密码',
+ '/account/profile':'个人资料', '/account/security':'账号安全'
 };
 function render(){
  if(unmount)unmount();
  if(app.classList.contains('is-home'))document.querySelector('#toast-root').classList.remove('visible');
  const path=location.hash.slice(1).split('?')[0];
+ if(path==='/console'||path.startsWith('/console/')){
+   const target=path==='/console/security'?'security'+(location.hash.endsWith('?tab=history')?'?tab=history':''):'profile';
+   location.replace('#/account/'+target);
+   return;
+ }
  const account=Object.hasOwn(accountPages,path);
  const page=account ? {name:accountPages[path]} : [...menu,enterprise].find(p=>p.href==="#"+path)||home;
  const isHome=page===home;
  applyTheme(null,isHome || dark);
  const view=account?{html:''}:isHome?A.voyagePage(CORE,businessMark):{html:detail(page)};
- if(account && (path==='/admin' || path.startsWith('/console'))){
+ if(account && (path==='/admin' || path.startsWith('/account/'))){
    unmount=null;
    app.dataset.layout='workspace';
    app.classList.remove('is-home');
@@ -195,7 +198,7 @@ function render(){
    const root=app.querySelector('main');
    document.title=page.name+' · 智算云创AICloud';
    window.scrollTo(0,0);
-   AccountUI.mount(root,path).catch(()=>{root.textContent='控制台暂时不可用，请刷新重试。'});
+   AccountUI.mount(root,path).catch(()=>{root.textContent='页面暂时不可用，请刷新重试。'});
    return;
  }
  app.dataset.layout='portal';app.classList.toggle('is-home',isHome);
@@ -209,7 +212,7 @@ function render(){
      if(!user || !tools.isConnected)return;
      if(panel)bindPartner(panel,user);
      tools.innerHTML=(user.isAdmin?'<a href="#/admin">管理后台</a>':'')+
-       '<a href="#/console/security" aria-label="账号安全" title="账号安全">'+A.icon('shield',18)+'<span>账号安全</span></a>'+
+       '<a href="#/account/profile" aria-label="个人中心" title="个人中心">'+A.icon('user',18)+'<span>个人中心</span></a>'+
        '<button type="button" class="join">退出登录</button>';
      const exit=tools.querySelector('button');
      exit.onclick=async()=>{

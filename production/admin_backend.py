@@ -3,7 +3,7 @@ from datetime import datetime, timezone, timedelta
 import time
 
 
-def admin_request(db, user, action, data, ip, Failure, catalog, capacity, role_for):
+def admin_request(db, user, action, data, ip, Failure, role_for):
     now = datetime.now(timezone.utc)
     uid = user["id"]
     operator = role_for(user["username"]) == "operator"
@@ -26,14 +26,8 @@ def admin_request(db, user, action, data, ip, Failure, catalog, capacity, role_f
                       VALUES(?,?,?,?,?,?)""", (uid, target, op, reason.strip(), ip, now.isoformat()))
         return {"ok": True}
 
-    # Match the user billing screen: each order rounds separately to the nearest cent.
-    def cost(start, end, hourly):
-        seconds = max(0, int(((datetime.fromisoformat(end) if end else now) - datetime.fromisoformat(start)).total_seconds()))
-        return (seconds * hourly + 1800) // 3600
-
-    db.create_function("usage_cents", 3, cost)
     view = data.get("view", "overview")
-    if operator and view not in ("users", "logins", "orders", "detail"):
+    if operator and view not in ("users", "logins", "detail"):
         raise Failure(403, "运营管理员无此权限")
     if view == "overview":
         today = now.astimezone(timezone(timedelta(hours=8))).date()
@@ -45,18 +39,9 @@ def admin_request(db, user, action, data, ip, Failure, catalog, capacity, role_f
         trend = [dict(day=d, registrations=reg.get(d, 0), active=visits.get(d, 0)) for d in days]
         stats = dict(db.execute("""SELECT (SELECT COUNT(*) FROM users) users,
             (SELECT COUNT(*) FROM banned_users) banned,
-            (SELECT COUNT(*) FROM agent_keys WHERE revoked=0) keys,
-            (SELECT COUNT(*) FROM simulated_instances WHERE released_at IS NULL) instances,
-            (SELECT COUNT(*) FROM simulated_instances WHERE released_at IS NULL AND running=1) running,
-            (SELECT COUNT(DISTINCT user_id) FROM login_events WHERE date(created_at,'+8 hours')>=?) active,
-            COUNT(*) orders, COALESCE(SUM(credit),0) credited,
-            COALESCE(SUM(CASE WHEN credit=0 THEN usage_cents(created_at,ended_at,hourly) END),0) spent
-            FROM billing_orders""", (days[0],)).fetchone())
+            (SELECT COUNT(DISTINCT user_id) FROM login_events WHERE date(created_at,'+8 hours')>=?) active""", (days[0],)).fetchone())
         stats["today"] = reg.get(days[-1], 0)
-        used = dict(db.execute("""SELECT node,SUM(gpu_count) FROM simulated_instances
-                                  WHERE released_at IS NULL AND running=1 GROUP BY node"""))
-        stock = [dict(gpu=catalog[i][0], total=n, available=n-used.get(i,0)) for i,n in enumerate(capacity)]
-        return dict(stats=stats, trend=trend, stock=stock)
+        return dict(stats=stats, trend=trend)
 
     queries = {
         "users": ("""u.id, u.username email, COALESCE(p.nickname,'') nickname, u.channel,u.created_at created,
@@ -67,27 +52,12 @@ def admin_request(db, user, action, data, ip, Failure, catalog, capacity, role_f
             EXISTS(SELECT 1 FROM admin_roles WHERE user_id=u.id) admin,
             EXISTS(SELECT 1 FROM banned_users WHERE user_id=u.id) banned,
             (SELECT MAX(created_at) FROM login_events WHERE user_id=u.id) lastLogin,
-            (SELECT COUNT(*) FROM simulated_instances WHERE user_id=u.id AND released_at IS NULL) instances,
-            (SELECT COUNT(*) FROM agent_keys WHERE user_id=u.id AND revoked=0) keys,
             (SELECT COUNT(*) FROM sessions WHERE user_id=u.id AND expires>?) sessions""",
             "users u LEFT JOIN rental_profiles p ON u.id=p.user_id LEFT JOIN partner_members m ON m.user_id=u.id", "u.rowid"),
         "logins": ("u.username email,t.created_at at,t.agent,t.ip,t.action event",
                    "login_events t JOIN users u ON u.id=t.user_id", "t.rowid"),
         "audit": ("a.username actor,u.username email,t.created_at at,t.ip,t.action,t.reason",
                   "admin_audit t JOIN users u ON u.id=t.target_id JOIN users a ON a.id=t.actor_id", "t.rowid"),
-        "instances": ("""u.username email,t.id,t.name,t.node,t.gpu_count count,t.running,t.released_at released,
-                       t.created_at created,CASE WHEN m.instance_id IS NOT NULL THEN 'MCP'
-                       WHEN d.instance_id IS NOT NULL THEN 'Agent' ELSE '网页' END source""",
-                      """simulated_instances t JOIN users u ON u.id=t.user_id
-                      LEFT JOIN agent_deployments d ON d.instance_id=t.id
-                      LEFT JOIN mcp_instances m ON m.instance_id=t.id""", "t.rowid"),
-        "keys": ("""u.username email,t.name,t.scope,t.hourly_limit AS "limit",t.revoked,t.created_at created""",
-                 "agent_keys t JOIN users u ON u.id=t.user_id", "t.rowid"),
-        "orders": ("""u.username email,t.id,COALESCE(i.name,'模拟充值') name,t.hourly,t.created_at created,t.ended_at ended,
-                    CASE WHEN t.credit>0 THEN 'recharge' ELSE 'usage' END type,
-                    CASE WHEN t.credit>0 THEN t.credit ELSE usage_cents(t.created_at,t.ended_at,t.hourly) END amount""",
-                   """billing_orders t JOIN users u ON u.id=t.user_id
-                      LEFT JOIN simulated_instances i ON i.id=t.instance_id""", "t.rowid")
     }
     page, q = data.get("page", 1), data.get("q", "")
     if type(page) is not int or not 1 <= page <= 1000000 or not isinstance(q,str) or len(q)>254:
@@ -107,9 +77,7 @@ def admin_request(db, user, action, data, ip, Failure, catalog, capacity, role_f
         for row in rows:
             if kind == "users" and row["admin"]:
                 row["adminRole"] = role_for(row["email"])
-            if kind == "instances":
-                row["gpu"] = catalog[row.pop("node")][0]
-            for key in ("verified","admin","banned","running","revoked"):
+            for key in ("verified","admin","banned"):
                 if key in row:
                     row[key] = bool(row[key])
         if detail:
@@ -121,7 +89,7 @@ def admin_request(db, user, action, data, ip, Failure, catalog, capacity, role_f
         profiles = select("users", True) if isinstance(target,str) else []
         if not profiles:
             raise Failure(404, "用户不存在")
-        kinds = ("logins", "orders") if operator else ("logins", "instances", "keys", "orders")
+        kinds = ("logins",)
         return {"profile": profiles[0], **{k:select(k,True) for k in kinds}}
     if not isinstance(view,str) or view not in queries:
         raise Failure(400, "未知管理页面")
