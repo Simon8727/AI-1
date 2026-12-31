@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from admin_backend import admin_request
 
 ADMIN_EMAIL_HASH = "e994ded6114d2528d4494afbe87c2736680356f1bdd978625c19db5cdb6543ff"
+OPERATOR_EMAIL_HASH = "261af9021ff0b1778d978c6564b6cffb9c9d9f638409023dc8304931ed7123fa"
 DATABASE = os.environ.get("ACCOUNT_DB", "/var/lib/zjyc-account/users.sqlite3")
 ORIGIN = "https://zjyccloud.com"
 COOKIE = "__Host-zjyc_session"
@@ -213,9 +214,13 @@ def initialize():
             owner = next((uid for uid, address in db.execute("""
                     SELECT u.id,u.username FROM users u JOIN verified_email v
                     ON u.id=v.user_id AND u.username=v.address""") if owner_address(address)), None)
-            db.execute("DELETE FROM admin_roles WHERE user_id IS NOT ?", (owner,))
+            for uid, address in db.execute("""SELECT r.user_id, v.address FROM admin_roles r
+                    LEFT JOIN users u ON u.id=r.user_id
+                    LEFT JOIN verified_email v ON v.user_id=u.id AND v.address=u.username""").fetchall():
+                if not address or not admin_kind(address):
+                    db.execute("DELETE FROM admin_roles WHERE user_id=?", (uid,))
             if owner:
-                grant_owner(db, owner)
+                grant_admin(db, owner)
             if __name__ == "__main__":
                 print("Administrator binding:", "verified" if owner else "pending verification", flush=True)
             now = datetime.now(timezone.utc).isoformat()
@@ -270,21 +275,29 @@ def owner_address(address):
     return hashlib.sha256(address.lower().encode()).hexdigest() == ADMIN_EMAIL_HASH
 
 
-def grant_owner(db, uid, sid=None):
+def admin_kind(address):
+    if owner_address(address):
+        return "owner"
+    if hashlib.sha256(address.lower().encode()).hexdigest() == OPERATOR_EMAIL_HASH:
+        return "operator"
+    return None
+
+
+def grant_admin(db, uid, sid=None):
     # Never extend new privileges to pre-existing browser sessions.
     if db.execute("INSERT OR IGNORE INTO admin_roles VALUES (?)", (uid,)).rowcount:
         db.execute("DELETE FROM sessions WHERE user_id=? AND digest IS NOT ?", (uid, sid))
 
 
 def is_admin(db, user):
-    return bool(user and owner_address(user["username"]) and verified(db, user)
+    return bool(user and admin_kind(user["username"]) and verified(db, user)
                 and db.execute("SELECT 1 FROM admin_roles WHERE user_id=?", (user["id"],)).fetchone())
 
 
 def remember_email(db, user, sid=None):
     db.execute("INSERT OR REPLACE INTO verified_email VALUES (?,?)", (user["id"], user["username"]))
-    if owner_address(user["username"]):
-        grant_owner(db, user["id"], sid)
+    if admin_kind(user["username"]):
+        grant_admin(db, user["id"], sid)
 
 
 def queue_mail(key, entry, code):
@@ -335,7 +348,7 @@ def elevated(sid, context, user):
 def verify_admin(db, sid, data, context):
     user = binding_user(db, sid)
     if not is_admin(db, user):
-        raise Failure(403, "仅超级管理员可访问")
+        raise Failure(403, "仅管理员可访问")
     try:
         consume_code(user["username"], "admin-access", data.get("code"), (sid, context))
     except Failure:
@@ -357,7 +370,7 @@ def issue_code(db, data, sid, context):
     if purpose == "admin-access":
         current = binding_user(db, sid)
         if not is_admin(db, current):
-            raise Failure(403, "仅超级管理员可访问")
+            raise Failure(403, "仅管理员可访问")
         address = current["username"]
         throttle(("admin-password", address), 8)
         if not hmac.compare_digest(derive(password_field(data, "password"), current["salt"]), current["verifier"]):
@@ -1259,10 +1272,10 @@ def workspace(db, action, data, sid, ip, context):
         raise Failure(403, "账号已切换，请刷新页面")
     if action in ("admin", "admin-action"):
         if not is_admin(db, user):
-            raise Failure(403, "仅超级管理员可访问")
+            raise Failure(403, "仅管理员可访问")
         if not elevated(sid, context, user):
             raise Failure(403, "请重新进入管理后台完成双重验证")
-        return user, admin_request(db, user, action, data, ip, Failure, GPU_CATALOG, CAPACITY)
+        return user, admin_request(db, user, action, data, ip, Failure, GPU_CATALOG, CAPACITY, admin_kind)
     if action == "login-history":
         events = db.execute("""SELECT action,ip,agent,created_at FROM login_events
                                WHERE user_id=? ORDER BY id DESC LIMIT 30""", (uid,))
@@ -1559,7 +1572,7 @@ class Handler(BaseHTTPRequestHandler):
         return {**extra, "user": None if not user else {
             "id": user["id"], "username": user["username"], "channel": user["channel"],
             "needsPassword": setup,
-            "loginMethod": login_method(user), "createdAt": user["created_at"], "emailVerified": email_verified, "isAdmin": admin, **({"adminVerified": not token and elevated(sid, context, user)} if admin else {})}}, token
+            "loginMethod": login_method(user), "createdAt": user["created_at"], "emailVerified": email_verified, "isAdmin": admin, **({"adminRole": admin_kind(user["username"]), "adminVerified": not token and elevated(sid, context, user)} if admin else {})}}, token
 
     def handle_mcp(self):
         if self.headers.get("Origin") not in (None, ORIGIN):

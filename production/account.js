@@ -1920,7 +1920,7 @@
   const stamp = v => v ? new Date(v).toLocaleString('zh-CN',{hour12:false,timeZone:'Asia/Shanghai'}) : '—';
   const tag = (title,kind='') => `<span class="ad-status ad-${kind}">${esc(title)}</span>`;
   const status = u => u.banned ? tag('已封禁','red') : tag('正常','good');
-  const role = u => u.admin ? tag('超级管理员') : '普通用户';
+  const role = u => u.admin ? tag(u.adminRole==='operator'?'运营管理员':'超级管理员') : '普通用户';
   const wrap = v => `<div class="ad-text">${esc(v)}</div>`;
   const formats = {
     users:['账号与昵称|身份|状态|最近登录|实例 / 密钥|注册时间|操作', u => [
@@ -1971,18 +1971,20 @@
 
   window.renderAdmin = async (root,user) => {
     if (!user?.isAdmin) { root.textContent='无管理权限'; return; }
+    const operator=user.adminRole==='operator';
+    const visiblePages=Object.entries(pages).filter(([key])=>!operator||['users','orders','logins'].includes(key));
     root.innerHTML = `<div class="ad10"><div class="ad-side">
       <div class="ad-brand"><img src="assets/star-mark.svg" alt="">智算云创</div>
-      <nav aria-label="运营管理">${Object.entries(pages).map(([key,[title,glyph]])=>`<button data-view="${key}">${icon(glyph)}${title}</button>`).join('')}</nav>
+      <nav aria-label="运营管理">${visiblePages.map(([key,[title,glyph]])=>`<button data-view="${key}">${icon(glyph)}${title}</button>`).join('')}</nav>
       <a href="#/console">${icon('arrowLeft')}用户控制台</a></div>
-      <div class="ad-main"><div class="ad-top"><b>平台管理后台</b><div class="ad-tools">${tag('超级管理员')}${esc(user.username)}</div></div>
+      <div class="ad-main"><div class="ad-top"><b>平台管理后台</b><div class="ad-tools">${tag(operator?'运营管理员':'超级管理员')}${esc(user.username)}</div></div>
         <div class="ad-wrap"><div class="ad-row"><h1></h1><button data-refresh class="ad-btn">${icon('refresh')}刷新</button></div>
         <div class="ad-note">北京时间 · 用户与登录数据来自账号系统，算力和账务均为模拟数据</div>
         <div role="status"></div><div data-content></div></div></div>
       <dialog aria-labelledby="ad-title"></dialog></div>`;
     const shell = root.querySelector('.ad10');
     const dialog = shell.querySelector('dialog'), box = shell.querySelector('[data-content]'), note = shell.querySelector('[role=status]');
-    let view='overview',page=1,q='',serial=0,profile,busy=false;
+    let view=visiblePages[0][0],page=1,q='',serial=0,profile,busy=false;
     async function request(path,params) {
       const res=await fetch('/account-api/'+path,{method:'POST',credentials:'same-origin',cache:'no-store',
         headers:{'Content-Type':'application/json'},body:JSON.stringify({...params,userId:user.id}),signal:AbortSignal.timeout(15000)});
@@ -2038,9 +2040,9 @@
           ['最近登录',stamp(u.lastLogin)],['有效会话',u.sessions],['实例 / 密钥',u.instances+' / '+u.keys]
         ];
         dialog.innerHTML=title('用户详情')+`<dl class="ad-pad">${fields.map(([key,val])=>`<dt>${key}</dt><dd>${val}</dd>`).join('')}</dl>
-          ${u.admin || u.id===user.id ? '<div class="ad-pad ad-note">超级管理员账号受保护</div>' :
+          ${u.admin || u.id===user.id ? '<div class="ad-pad ad-note">管理员账号受保护</div>' :
             `<div class="ad-foot">${(u.banned?['unban']:['kick','ban']).map(action=>`<button class="${action==='ban'?'ad-danger':'ad-btn'}" data-action="${action}">${labels[action]}</button>`).join('')}</div>`}
-          ${['logins','instances','keys','orders'].map(k=>`<details><summary class="ad-pad">近期${pages[k][0]}</summary>${table(k,data[k])}</details>`).join('')}`;
+          ${['logins','instances','keys','orders'].filter(k=>Array.isArray(data[k])).map(k=>`<details><summary class="ad-pad">近期${pages[k][0]}</summary>${table(k,data[k])}</details>`).join('')}`;
       } catch(e) { if(seq===serial)dialog.innerHTML=title('用户详情')+wrap(e.message); }
     }
 

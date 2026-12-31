@@ -16,8 +16,8 @@ _slots = threading.BoundedSemaphore(3)
 _failures = {}
 _sent = deque()
 _reasons = {
-    "admin": "超级管理员账号已登录",
-    "elevated": "超级管理员已完成双重验证，获得 30 分钟后台访问权限",
+    "admin": "管理员账号已登录",
+    "elevated": "管理员已完成双重验证，获得 30 分钟后台访问权限",
     "changed": "管理员会话的 IP 地址或浏览器标识发生变化，后台权限已撤销，请重新验证",
     "network": "账号从新的 IP 地址登录",
     "device": "账号使用新的浏览器或设备登录",

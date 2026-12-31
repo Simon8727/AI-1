@@ -3,9 +3,10 @@ from datetime import datetime, timezone, timedelta
 import time
 
 
-def admin_request(db, user, action, data, ip, Failure, catalog, capacity):
+def admin_request(db, user, action, data, ip, Failure, catalog, capacity, role_for):
     now = datetime.now(timezone.utc)
     uid = user["id"]
+    operator = role_for(user["username"]) == "operator"
     target = data.get("target")
     if action == "admin-action":
         op, reason = data.get("action"), data.get("reason")
@@ -32,6 +33,8 @@ def admin_request(db, user, action, data, ip, Failure, catalog, capacity):
 
     db.create_function("usage_cents", 3, cost)
     view = data.get("view", "overview")
+    if operator and view not in ("users", "logins", "orders", "detail"):
+        raise Failure(403, "运营管理员无此权限")
     if view == "overview":
         today = now.astimezone(timezone(timedelta(hours=8))).date()
         days = [(today - timedelta(days=i)).isoformat() for i in reversed(range(7))]
@@ -102,6 +105,8 @@ def admin_request(db, user, action, data, ip, Failure, catalog, capacity):
         args = ((time.time(),) if kind == "users" else ()) + params + (size, 0 if detail else (page-1)*size)
         rows = [dict(r) for r in db.execute(f"SELECT {columns} FROM {tables}{where} ORDER BY {order} DESC LIMIT ? OFFSET ?", args)]
         for row in rows:
+            if kind == "users" and row["admin"]:
+                row["adminRole"] = role_for(row["email"])
             if kind == "instances":
                 row["gpu"] = catalog[row.pop("node")][0]
             for key in ("verified","admin","banned","running","revoked"):
@@ -116,7 +121,8 @@ def admin_request(db, user, action, data, ip, Failure, catalog, capacity):
         profiles = select("users", True) if isinstance(target,str) else []
         if not profiles:
             raise Failure(404, "用户不存在")
-        return {"profile": profiles[0], **{k:select(k,True) for k in ("logins","instances","keys","orders")}}
+        kinds = ("logins", "orders") if operator else ("logins", "instances", "keys", "orders")
+        return {"profile": profiles[0], **{k:select(k,True) for k in kinds}}
     if not isinstance(view,str) or view not in queries:
         raise Failure(400, "未知管理页面")
     return select(view)

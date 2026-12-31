@@ -164,6 +164,29 @@ class AdminAPI(unittest.TestCase):
         self.elevate(cookie)
         self.request("admin", dict(userId=uid, view="overview"), cookie)
 
+    def test_operator_permissions(self):
+        self.users()
+        address = "operations@example.com"
+        with patch.object(account, "OPERATOR_EMAIL_HASH", hashlib.sha256(address.encode()).hexdigest()):
+            uid, cookie = self.owner(address)
+            account.initialize()
+            self.assertEqual(self.request("me", cookie=cookie)[0]["user"]["adminRole"], "operator")
+            self.request("admin", dict(view="users", userId=uid), cookie, 403)
+            self.elevate(cookie)
+            for view in ("users", "orders", "logins"):
+                self.request("admin", dict(view=view, userId=uid), cookie)
+            for view in ("keys", "overview", "audit", "instances"):
+                self.request("admin", dict(view=view, userId=uid, adminRole="owner"), cookie, 403)
+            detail, _ = self.request("admin", dict(view="detail", userId=uid, target=self.uid), cookie)
+            self.assertFalse({"keys", "instances"} & detail.keys())
+            for op in ("kick", "ban", "unban"):
+                for target in (self.aid, uid, self.uid):
+                    self.request("admin-action", dict(userId=uid, target=target, action=op, reason="test"),
+                                 cookie, 200 if target == self.uid else 403)
+            self.assertEqual(self.view("audit")["total"], 3)
+        account.initialize()
+        self.request("admin", dict(view="users", userId=uid), cookie, 403)
+
     def test_authorization_and_protection(self):
         self.users()
         self.assertTrue(self.request("me", cookie=self.admin)[0]["user"]["isAdmin"])
